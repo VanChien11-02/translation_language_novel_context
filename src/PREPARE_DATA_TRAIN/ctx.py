@@ -15,59 +15,16 @@ ctx.py - pipeline Stage 1.5 -> DB -> file train / pending_chunks
 Thêm `--sqlite file.db` TRƯỚC tên lệnh để chạy thử trên SQLite thay vì SQL Server.
 """
 import argparse
-import csv
-import hashlib
 import json
 import os
 import random
-import re
 import sys
 from collections import Counter, defaultdict
 
 import config as C
 import prompt_template as PT
 from db import DB, utcnow
-
-# --------------------------------------------------------------------------- tiện ích
-def sha(s):
-    return hashlib.sha256(s.encode("utf-8")).hexdigest()
-
-
-def pos(ch, para):
-    return int(ch) * 100000 + int(para)
-
-
-def blank(v):
-    return v is None or str(v).strip() == ""
-
-
-def nz(v):
-    return None if blank(v) else str(v).strip()
-
-
-def read_csv(path):
-    if not os.path.exists(path):
-        return []
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        rows = [{(k or "").strip(): (v or "").strip() for k, v in r.items()} for r in csv.DictReader(f)]
-    return [r for r in rows if any(r.values())]
-
-
-def write_csv(path, rows, fields):
-    with open(path, "w", encoding="utf-8-sig", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        for r in rows:
-            w.writerow({k: r.get(k, "") for k in fields})
-
-
-def parse_names(label):
-    return [x.strip() for x in str(label).split(",") if x.strip()]
-
-
-def word_rx(term, flags=re.I):
-    return re.compile(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", flags)
-
+import src.database.utils as utils
 
 REQUIRED = {
     "Books": ["BookId", "BookKey", "Title", "StyleGuide"],
@@ -85,7 +42,7 @@ REQUIRED = {
 }
 
 
-# --------------------------------------------------------------------------- kiểm tra DB
+# kiểm tra DB
 def cmd_check_db(db, quiet=False):
     bad = 0
     for t, cols in REQUIRED.items():
@@ -147,9 +104,9 @@ class Session:
 
     def character(self, label, chapter=None):
         """Trả về CharacterId cho nhãn (tự tạo nếu chưa có). 'Arona, Plana' => nhân vật nhóm."""
-        if blank(label):
+        if utils.blank(label):
             return None
-        names = parse_names(label)
+        names = utils.parse_names(label)
         key = ", ".join(names)
         if len(names) > 1 or key in C.GROUP_NAMES:
             kind = "group"
@@ -200,7 +157,7 @@ def cmd_import_annotations(db, xlsx, sheet="Annotate", include_unconfirmed=False
         except (TypeError, ValueError):
             errors.append(f"{loc}: chapter/para không phải số")
             continue
-        mode = (nz(d["mode"]) or "").lower()
+        mode = (utils.nz(d["mode"]) or "").lower()
         if mode not in C.MODES:
             errors.append(f"{loc} (ch.{ch} đoạn {pa}): mode '{d['mode']}' không hợp lệ")
             continue
@@ -212,22 +169,22 @@ def cmd_import_annotations(db, xlsx, sheet="Annotate", include_unconfirmed=False
         if not confirmed and not include_unconfirmed:
             skipped_unconf += 1
             continue
-        speaker, listener, state = nz(d["speaker"]), nz(d["listener"]), nz(d["state"])
+        speaker, listener, state = utils.nz(d["speaker"]), utils.nz(d["listener"]), utils.nz(d["state"])
         if mode in ("speech", "thought") and not speaker:
             errors.append(f"{loc} (ch.{ch} đoạn {pa}): {mode} nhưng thiếu speaker")
             continue
         if state and state not in C.STATES:
             warns.append(f"ch.{ch} đoạn {pa}: state lạ '{state}' (thêm vào config.STATES nếu hợp lệ)")
-        src = nz(d["source_en"])
+        src = utils.nz(d["source_en"])
         if not src:
             errors.append(f"{loc} (ch.{ch} đoạn {pa}): thiếu source_en")
             continue
-        tgt = nz(d["target_vi"])
+        tgt = utils.nz(d["target_vi"])
         if tgt and tgt.startswith("(gộp"):
             warns.append(f"ch.{ch} đoạn {pa}: target là '(gộp ...)': đoạn dịch bị gộp, cần xử lý tay")
         clean.append(dict(ch=ch, pa=pa, mode=mode, speaker=speaker, listener=listener, state=state, src=src, tgt=tgt,
                           brk=str(d.get("scene_break") or "").strip().upper() == "Y", conf=confirmed,
-                          align=nz(d.get("align")), flags=nz(d.get("flags")), note=nz(d.get("note"))))
+                          align=utils.nz(d.get("align")), flags=utils.nz(d.get("flags")), note=utils.nz(d.get("note"))))
     by_ch = defaultdict(list)
     for r in clean:
         by_ch[r["ch"]].append(r["pa"])
@@ -249,7 +206,7 @@ def cmd_import_annotations(db, xlsx, sheet="Annotate", include_unconfirmed=False
         chap_id = s.chapter(r["ch"])
         spk = s.character(r["speaker"], r["ch"])
         lst = s.character(r["listener"], r["ch"])
-        h = sha(r["src"])
+        h = utils.sha256_text(r["src"])
         old = db.q(f"SELECT SourceHash FROM {db.t('ChapterParagraphs')} WHERE BookId = ? AND ChapterNumber = ? "
                    f"AND ParaIndex = ?", [s.book_id, r["ch"], r["pa"]])
         if old and old[0]["SourceHash"] != h:
@@ -288,8 +245,8 @@ def check_overlap(rows):
     for r in rows:
         if r["confirmed"].upper() != "Y":
             continue
-        st = pos(r["start_chapter"] or 0, r["start_para"] or 0)
-        en = pos(r["end_chapter"], r["end_para"] or 0) if r["end_chapter"] else None
+        st = utils.position(r["start_chapter"] or 0, r["start_para"] or 0)
+        en = utils.position(r["end_chapter"], r["end_para"] or 0) if r["end_chapter"] else None
         groups[(r["speaker"], r["listener"], r["mode"] or "speech", r["state"] or "*")].append((st, en))
     errs = []
     for k, iv in groups.items():
@@ -314,24 +271,24 @@ def cmd_sync_seeds(db, seed_dir=None):
         if len(text) > 600:
             print(f"  ! style_guide dài {len(text)} ký tự (>600): nó nằm trong MỌI prompt, nên rút gọn")
 
-    for r in read_csv(os.path.join(seed_dir, "characters.csv")):
+    for r in utils.read_csv(os.path.join(seed_dir, "characters.csv")):
         cid = s.character(r["name"])
         _, how = db.upsert("Characters", {"BookId": s.book_id, "Name": r["name"]},
-                           {"CharacterKind": r.get("kind") or "person", "Gender": nz(r.get("gender")),
-                            "DisplayNameVI": nz(r.get("display_vi")), "ThirdPersonPronoun": nz(r.get("third_person")),
-                            "SpeechStyle": nz(r.get("speech_style")), "Description": nz(r.get("description")),
+                           {"CharacterKind": r.get("kind") or "person", "Gender": utils.nz(r.get("gender")),
+                            "DisplayNameVI": utils.nz(r.get("display_vi")), "ThirdPersonPronoun": utils.nz(r.get("third_person")),
+                            "SpeechStyle": utils.nz(r.get("speech_style")), "Description": utils.nz(r.get("description")),
                             "ReviewStatus": "confirmed"}, "CharacterId")
         stat["characters"][how] += 1
 
-    for r in read_csv(os.path.join(seed_dir, "glossary.csv")):
+    for r in utils.read_csv(os.path.join(seed_dir, "glossary.csv")):
         dnt = r.get("do_not_translate", "").strip() in ("1", "Y", "y", "true", "True")
         _, how = db.upsert("GlossaryTerms", {"BookId": s.book_id, "SourceTerm": r["source"]},
-                           {"TargetTerm": r.get("target") or r["source"], "TermType": nz(r.get("type")),
-                            "Notes": nz(r.get("note")), "DoNotTranslate": int(dnt), "Variants": nz(r.get("variants")),
+                           {"TargetTerm": r.get("target") or r["source"], "TermType": utils.nz(r.get("type")),
+                            "Notes": utils.nz(r.get("note")), "DoNotTranslate": int(dnt), "Variants": utils.nz(r.get("variants")),
                             "IsApproved": 1, "IsActive": 1}, "TermId", insert_only={"CreatedAt": now})
         stat["glossary"][how] += 1
 
-    rules = read_csv(os.path.join(seed_dir, "pronoun_rules.csv"))
+    rules = utils.read_csv(os.path.join(seed_dir, "pronoun_rules.csv"))
     errs = check_overlap(rules)
     if errs:
         raise SystemExit("LỖI pronoun_rules.csv:\n  - " + "\n  - ".join(errs))
@@ -346,20 +303,20 @@ def cmd_sync_seeds(db, seed_dir=None):
                            {"BookId": s.book_id, "SpeakerId": spk, "ListenerId": lst,
                             "SpeechMode": r.get("mode") or "speech", "SceneState": state,
                             "StartChapter": sc, "StartPara": sp},
-                           {"SelfPronoun": nz(r.get("self")), "AddressPronoun": nz(r.get("address")),
-                            "ReferPronoun": nz(r.get("refer")), "EndChapter": ec, "EndPara": ep,
-                            "Notes": nz(r.get("note")), "IsConfirmed": int(r.get("confirmed", "").upper() == "Y"),
+                           {"SelfPronoun": utils.nz(r.get("self")), "AddressPronoun": utils.nz(r.get("address")),
+                            "ReferPronoun": utils.nz(r.get("refer")), "EndChapter": ec, "EndPara": ep,
+                            "Notes": utils.nz(r.get("note")), "IsConfirmed": int(r.get("confirmed", "").upper() == "Y"),
                             "Priority": 0 if state == "*" else 10}, "RuleId")
         stat["pronoun_rules"][how] += 1
 
-    for r in read_csv(os.path.join(seed_dir, "scenes.csv")):
+    for r in utils.read_csv(os.path.join(seed_dir, "scenes.csv")):
         ch = int(r["chapter"])
         end = int(r["end_para"]) if r.get("end_para") else None
         filled = r.get("confirmed", "").upper() == "Y"
         _, how = db.upsert("ChapterScenes", {"ChapterId": s.chapter(ch), "SceneIndex": int(r["scene_index"])},
                            {"BookId": s.book_id, "StartPara": int(r["start_para"]), "EndPara": end,
-                            "Location": nz(r.get("location")), "TimeOfDay": nz(r.get("time")), "Mood": nz(r.get("mood")),
-                            "SummaryVI": nz(r.get("summary")),
+                            "Location": utils.nz(r.get("location")), "TimeOfDay": utils.nz(r.get("time")), "Mood": utils.nz(r.get("mood")),
+                            "SummaryVI": utils.nz(r.get("summary")),
                             "ReviewStatus": "confirmed" if filled else "suggested"}, "SceneId",
                            insert_only={"CreatedAt": now})
         stat["scenes"][how] += 1
@@ -389,8 +346,8 @@ class World:
         for r in db.q(f"SELECT RuleId, SpeakerId, ListenerId, SpeechMode, SceneState, SelfPronoun, AddressPronoun, "
                       f"ReferPronoun, StartChapter, StartPara, EndChapter, EndPara, Priority FROM "
                       f"{t('PronounRules')} WHERE BookId = ? AND IsConfirmed = 1", [self.book_id]):
-            r["start"] = pos(r["StartChapter"] or 0, r["StartPara"] or 0)
-            r["end"] = None if r["EndChapter"] is None else pos(r["EndChapter"], r["EndPara"] or 0)
+            r["start"] = utils.position(r["StartChapter"] or 0, r["StartPara"] or 0)
+            r["end"] = None if r["EndChapter"] is None else utils.position(r["EndChapter"], r["EndPara"] or 0)
             r["prio"] = r["Priority"] or 0
             self.rule_idx[(r["SpeakerId"], r["SpeechMode"])].append(r)
             self.rules[r["RuleId"]] = r
@@ -400,7 +357,7 @@ class World:
                       f"{t('GlossaryTerms')} WHERE BookId = ? AND IsActive = 1 AND IsApproved = 1", [self.book_id]):
             forms = [r["SourceTerm"]] + [v.strip() for v in re.split(r"[|;]", r["Variants"] or "") if v.strip()]
             cs = (r["TermType"] == "sfx")
-            r["rx"] = [word_rx(f, 0 if cs else re.I) for f in forms]
+            r["rx"] = [utils.word_rx(f, 0 if cs else re.I) for f in forms]
             self.glossary.append(r)
         # cảnh
         self.scenes = defaultdict(list)
@@ -414,8 +371,8 @@ class World:
         if db.table_exists("ContextFacts") and "StartChapter" in db.columns("ContextFacts"):
             for r in db.q(f"SELECT CharacterId, FactText, StartChapter, StartPara, EndChapter, EndPara FROM "
                           f"{t('ContextFacts')} WHERE BookId = ? AND ReviewStatus = 'confirmed'", [self.book_id]):
-                r["start"] = pos(r["StartChapter"] or 0, r["StartPara"] or 0)
-                r["end"] = None if r["EndChapter"] is None else pos(r["EndChapter"], r["EndPara"] or 0)
+                r["start"] = utils.position(r["StartChapter"] or 0, r["StartPara"] or 0)
+                r["end"] = None if r["EndChapter"] is None else utils.position(r["EndChapter"], r["EndPara"] or 0)
                 self.facts.append(r)
         # đoạn văn
         self.paras = defaultdict(list)
@@ -427,7 +384,7 @@ class World:
                 chapter=r["ChapterNumber"], para=r["ParaIndex"], source=r["SourceEN"], target=r["TargetVI"],
                 mode=r["Mode"], spk_id=r["SpeakerId"], lst_id=r["ListenerId"], spk=nm(r["SpeakerId"]),
                 lst=nm(r["ListenerId"]), state=r["SceneState"], brk=bool(r["SceneBreak"]),
-                conf=bool(r["IsConfirmed"]), pos=pos(r["ChapterNumber"], r["ParaIndex"])))
+                conf=bool(r["IsConfirmed"]), pos=utils.position(r["ChapterNumber"], r["ParaIndex"])))
         # sự kiện đổi xưng hô (không bị từ chối)
         self.cuts = defaultdict(set)
         for r in db.q(f"SELECT ChapterNumber, ParaIndex FROM {t('StoryEvents')} WHERE BookId = ? "
@@ -533,7 +490,7 @@ def cmd_build_context(db, out_dir="out"):
     print(f"ChapterScenes: tạo mới {created}. StoryEvents (pronoun_shift): {ev_total} điểm đổi xưng hô, mới {ev_new}.")
     if todo:
         path = os.path.join(out_dir, "scenes_to_fill.csv")
-        write_csv(path, todo, ["chapter", "scene_index", "start_para", "end_para", "location", "time", "mood",
+        utils.write_csv(path, todo, ["chapter", "scene_index", "start_para", "end_para", "location", "time", "mood",
                                "summary", "confirmed"])
         print(f"  {len(todo)} cảnh còn thiếu địa điểm/cảm xúc -> điền vào seed/scenes.csv (mẫu: {path}), "
               f"đặt confirmed=Y rồi chạy lại sync-seeds")
@@ -605,11 +562,11 @@ def build_context(w, chunk):
         for i in (p["spk_id"], p["lst_id"]):
             add(i)
             if i in w.chars and w.chars[i]["CharacterKind"] == "group":
-                for n in parse_names(w.chars[i]["Name"]):
+                for n in utils.parse_names(w.chars[i]["Name"]):
                     if n in w.char_by_name:
                         add(w.char_by_name[n]["CharacterId"])
     for r in w.chars.values():
-        if r["CharacterKind"] == "person" and word_rx(r["Name"]).search(text):
+        if r["CharacterKind"] == "person" and utils.word_rx(r["Name"]).search(text):
             add(r["CharacterId"])
     persons, groups = [], []
     for i in ids:
@@ -617,7 +574,7 @@ def build_context(w, chunk):
         if r["CharacterKind"] == "narrator":
             continue
         if r["CharacterKind"] == "group":
-            members = [n for n in parse_names(r["Name"]) if n not in C.GROUP_NAMES]
+            members = [n for n in utils.parse_names(r["Name"]) if n not in C.GROUP_NAMES]
             groups.append({"name": r["Name"], "gender": GENDER_VI.get(r["Gender"] or "", "?"),
                            "note": ("gồm " + " + ".join(members)) if members else "nhóm người"})
         else:
@@ -688,7 +645,7 @@ def build_prev(w, chunk, need_target):
     got.reverse()
     if not got:
         return None
-    if need_target and any(blank(p["target"]) for p in got):
+    if need_target and any(utils.blank(p["target"]) for p in got):
         return None
     return {"source": [p["source"] for p in got], "target": [p["target"] for p in got] if need_target else None}
 
@@ -704,7 +661,7 @@ def pick_examples(w, chunk, k=2):
             for p in reversed(w.paras[ch]):
                 if len(chosen) >= k:
                     break
-                if (p["pos"] >= start - 2 or p["mode"] != "speech" or not p["conf"] or blank(p["target"])
+                if (p["pos"] >= start - 2 or p["mode"] != "speech" or not p["conf"] or utils.blank(p["target"])
                         or len(p["source"]) > 300 or p in chosen):
                     continue
                 for ks, kl, kt in keys:
@@ -726,10 +683,9 @@ def make_record(w, chunk, gran, split, with_target, rng, prev_prob=1.0, ex_prob=
     paras = para_records(chunk)
     rec = {"template_version": PT.TEMPLATE_VERSION, "book": C.BOOK_KEY, "chapter": chunk[0]["chapter"],
            "para_start": chunk[0]["para"], "para_end": chunk[-1]["para"] + 1, "granularity": gran, "split": split,
-           "source_hash": sha("\n".join(p["source"] for p in chunk)), "context": ctx, "paras": paras,
+           "source_hash": utils.sha256_text("\n".join(p["source"] for p in chunk)), "context": ctx, "paras": paras,
            "prev": prev, "examples": ex}
-    rec["context_hash"] = sha(json.dumps({"c": ctx, "p": paras, "pv": prev, "ex": ex, "v": PT.TEMPLATE_VERSION},
-                                         sort_keys=True, ensure_ascii=False))
+    rec["context_hash"] = utils.stable_hash({"c": ctx, "p": paras, "pv": prev, "ex": ex, "v": PT.TEMPLATE_VERSION})
     if with_target:
         rec["target"] = [p["target"] for p in chunk]
     return rec, missing
@@ -749,7 +705,7 @@ def record_snapshot(db, book_id, rec):
 def usable_for_train(chunk):
     if not all(p["conf"] for p in chunk):
         return "chưa confirmed"
-    if any(blank(p["target"]) for p in chunk):
+    if any(utils.blank(p["target"]) for p in chunk):
         return "thiếu bản dịch"
     if any(p["target"].startswith("(gộp") for p in chunk):
         return "đoạn dịch bị gộp"
@@ -846,7 +802,7 @@ def cmd_export_pending(db, out_dir, chapter, retranslate=False):
         if not all(p["conf"] for p in chunk):
             skipped["chưa confirmed nhãn"] += 1
             continue
-        if not retranslate and any(not blank(p["target"]) for p in chunk):
+        if not retranslate and any(not utils.blank(p["target"]) for p in chunk):
             skipped["đã có bản dịch"] += 1
             continue
         rec, miss = make_record(w, chunk, "chunk", "pending", False, rng)
@@ -914,7 +870,7 @@ def cmd_qa_rules(db, out_dir="out", chapters=None):
                 miss[k] += 1
                 miss_ex[k].append(f"{ch}:{p['para']}")
                 continue
-            if blank(p["target"]):
+            if utils.blank(p["target"]):
                 continue
             checked += 1
             allowed = allowed_tokens(rule)

@@ -8,10 +8,6 @@ Sửa `config.py`: `BOOK_KEY`, `BOOK_TITLE`, chuỗi kết nối `SQLSERVER_CONN
 
 ## Thông tin
 
-- create_database.sql để tạo database.
-
-- schema_full.sql để tạo schema. Chạy qua python ctx.py init-db --full.
-
 - drop_all_DEV.sql để xóa sạch khi làm lại từ đầu. File này mất hết dữ liệu.
 
 - ContextTranslate_full.sql. File này tạo database ContextTranslate (collation Vietnamese_CI_AS), 18 bảng nghiệp vụ cùng bảng SchemaInfo, 3 view, 1 trigger, và dòng Book blue-archive.
@@ -19,9 +15,6 @@ Sửa `config.py`: `BOOK_KEY`, `BOOK_TITLE`, chuỗi kết nối `SQLSERVER_CONN
 ## Tạo database
 - **DB mới hoàn toàn**: mở `sql/ContextTranslate_full.sql` trong SSMS rồi Execute (tạo DB `ContextTranslate` + 18 bảng + view + trigger),
   hoặc tạo DB bằng `sql/create_database.sql` rồi `python ctx.py init-db --full`.
-- **DB v2 đang có dữ liệu**: `python ctx.py init-db` (chạy `sql/001_patch_v3.sql`, BACKUP trước).
-- Làm lại từ đầu khi đang phát triển: `sql/drop_all.sql` (xóa sạch!) rồi chạy lại file full.
-- Kiểm tra dữ liệu trước khi train: `SELECT * FROM dbo.vw_ParagraphIssues;` (rỗng = sạch).
 
 ## Lần đầu (chương 1–2)
 ```
