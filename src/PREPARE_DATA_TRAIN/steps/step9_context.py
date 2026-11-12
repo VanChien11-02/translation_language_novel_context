@@ -1,0 +1,246 @@
+"""Bước 9: dựng NGỮ CẢNH cho một chunk và in ra đúng prompt mà mô hình sẽ nhận.
+Chỉ ĐỌC từ DB, không ghi gì. Cần file prompt_template.py (từ gói Stage 1) cùng thư mục.
+
+Một prompt gồm các khối, mỗi khối lấy từ một nơi trong DB:
+  <style_guide>  <- Books.StyleGuide
+  <scene>        <- ChapterScenes (địa điểm / thời gian / cảm xúc của cảnh chứa chunk)
+  <characters>   <- Characters (ai xuất hiện trong chunk: giới tính, văn phong)
+  <pronouns>     <- PronounRules (+ cách người dẫn truyện gọi nhân vật) : tra bằng resolve_rule của bước 6
+  <glossary>     <- GlossaryTerms (chỉ các thuật ngữ THỰC SỰ xuất hiện trong chunk)
+  <source>       <- ChapterParagraphs (các đoạn tiếng Anh, đánh số [P1], [P2]...)
+
+Dùng thử:
+  python step9_context.py --show 2 4            # chương 2, chunk #4 (số chunk khớp với bước 7)
+  python step9_context.py --show 2 4 --target   # thêm câu trả lời mẫu (bản dịch gold) như lúc train
+  python step9_context.py --stats               # thống kê toàn bộ chunk: độ dài prompt, rule thiếu"""
+import argparse
+import os
+import re
+import sys
+from collections import Counter, defaultdict
+
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from step3_import_db import BOOK_KEY, get_book_id
+from step5_pronoun_rules import pos
+from step6_resolve_rules import resolve_rule
+from step7_chunking import chunk_paras
+
+import prompt_template as PT
+
+GENDER_VI = {"male": "nam", "female": "nữ"}
+NO_LISTENER = "(không rõ người nghe)"   # thay cho dấu * mơ hồ trong dòng xưng hô khi rule không có người nghe
+
+
+def word_rx(term, flags=re.I):
+    """Khớp nguyên từ: 'Sensei' khớp 'Sensei,' nhưng 'Sen' không khớp 'Sensei'."""
+    return re.compile(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", flags)
+
+
+def parse_names(label):
+    return [x.strip() for x in str(label).split(",") if x.strip()]
+
+
+# ---------------------------------------------------------------- nạp "thế giới" từ DB
+def load_world(cur, book_id):
+    w = dict(book_id=book_id)
+    cur.execute("SELECT StyleGuide FROM dbo.Books WHERE BookId = ?", (book_id,))
+    w["style_guide"] = (cur.fetchone()[0] or "").strip()
+
+    cur.execute("SELECT CharacterId, Name, Gender, CharacterKind, ThirdPersonPronoun, SpeechStyle "
+                "FROM dbo.Characters WHERE BookId = ?", (book_id,))
+    w["chars"] = {r[0]: dict(id=r[0], name=r[1], gender=r[2], kind=r[3], third=r[4], style=r[5])
+                  for r in cur.fetchall()}
+    w["by_name"] = {c["name"]: c for c in w["chars"].values()}
+
+    # rule xưng hô ĐÃ DUYỆT (cùng dạng với bước 6, thêm cột refer để đưa vào prompt)
+    cur.execute("SELECT RuleId, SpeakerId, ListenerId, SpeechMode, SceneState, SelfPronoun, AddressPronoun, "
+                "ReferPronoun, StartChapter, StartPara, EndChapter, EndPara, Priority "
+                "FROM dbo.PronounRules WHERE BookId = ? AND IsConfirmed = 1", (book_id,))
+    idx = defaultdict(list)
+    for (rid, spk, lst, mode, state, me, addr, ref, sc, sp, ec, ep, prio) in cur.fetchall():
+        idx[(spk, mode)].append(dict(id=rid, listener=lst, state=state, self=me, address=addr, refer=ref,
+                                     priority=prio or 0, start=pos(sc or 0, sp or 0),
+                                     end=None if ec is None else pos(ec, ep or 0)))
+    w["rules"] = idx
+
+    cur.execute("SELECT SourceTerm, TargetTerm, TermType, Notes, DoNotTranslate, Variants "
+                "FROM dbo.GlossaryTerms WHERE BookId = ? AND IsActive = 1 AND IsApproved = 1", (book_id,))
+    w["glossary"] = []
+    for src, tgt, ttype, note, keep, variants in cur.fetchall():
+        forms = [src] + [v.strip() for v in re.split(r"[|;]", variants or "") if v.strip()]
+        flags = 0 if ttype == "sfx" else re.I           # tiếng động phân biệt hoa/thường
+        w["glossary"].append(dict(src=src, tgt=tgt, note=note, keep=bool(keep), rx=[word_rx(f, flags) for f in forms]))
+
+    cur.execute("SELECT c.ChapterNumber, s.StartPara, s.EndPara, s.Location, s.TimeOfDay, s.Mood, s.SummaryVI "
+                "FROM dbo.ChapterScenes s JOIN dbo.Chapters c ON c.ChapterId = s.ChapterId "
+                "WHERE s.BookId = ? ORDER BY c.ChapterNumber, s.SceneIndex", (book_id,))
+    w["scenes"] = defaultdict(list)
+    for ch, st, en, loc, tm, mood, summ in cur.fetchall():
+        w["scenes"][ch].append(dict(start=st, end=en, location=loc, time=tm, mood=mood, summary=summ))
+
+    cur.execute("SELECT p.ChapterNumber, p.ParaIndex, p.SourceEN, p.TargetVI, p.Mode, p.SpeakerId, p.ListenerId, "
+                "p.SceneState, p.SceneBreak, p.IsConfirmed FROM dbo.ChapterParagraphs p "
+                "WHERE p.BookId = ? ORDER BY p.ChapterNumber, p.ParaIndex", (book_id,))
+    w["paras"] = defaultdict(list)
+    for ch, para, src, tgt, mode, spk, lst, state, brk, conf in cur.fetchall():
+        name = lambda i: w["chars"][i]["name"] if i in w["chars"] else None
+        w["paras"][ch].append(dict(chapter=ch, para=para, source=src or "", target=tgt, mode=mode, spk_id=spk,
+                                   lst_id=lst, spk=name(spk), lst=name(lst), state=state, brk=bool(brk),
+                                   conf=bool(conf), pos=pos(ch, para)))
+    return w
+
+
+def scene_for(w, ch, para):
+    for sc in w["scenes"].get(ch, []):
+        if sc["start"] <= para and (sc["end"] is None or para < sc["end"]):
+            return sc
+    return None
+
+
+# ---------------------------------------------------------------- TRÁI TIM: dựng ngữ cảnh một chunk
+def build_context(w, chunk):
+    """Trả về (ctx, missing). missing = các khoá (speaker, listener, mode, state) chưa có rule."""
+    ch, first = chunk[0]["chapter"], chunk[0]["para"]
+    text = "\n".join(p["source"] for p in chunk)
+
+    # 1) Ai xuất hiện: speaker/listener của các đoạn + thành viên nhóm + tên được nhắc trong văn bản
+    ids = []
+
+    def add(i):
+        if i is not None and i not in ids:
+            ids.append(i)
+
+    for p in chunk:
+        for i in (p["spk_id"], p["lst_id"]):
+            add(i)
+            if i in w["chars"] and w["chars"][i]["kind"] == "group":
+                for n in parse_names(w["chars"][i]["name"]):
+                    if n in w["by_name"]:
+                        add(w["by_name"][n]["id"])
+    for c in w["chars"].values():
+        if c["kind"] == "person" and word_rx(c["name"]).search(text):
+            add(c["id"])
+
+    persons, groups = [], []
+    for i in ids:
+        c = w["chars"][i]
+        if c["kind"] == "narrator":
+            continue
+        gender = GENDER_VI.get(c["gender"] or "", "?")
+        if c["kind"] == "group":
+            members = [n for n in parse_names(c["name"]) if n not in ("Group", "Crowd")]
+            groups.append(dict(name=c["name"], gender=gender,
+                               note=("gồm " + " + ".join(members)) if members else "nhóm người"))
+        else:
+            persons.append(dict(name=c["name"], gender=gender, note=c["style"] or None))
+
+    # 2) Xưng hô: (a) người dẫn truyện gọi từng nhân vật, (b) rule cho từng cặp nói chuyện trong chunk
+    pron, seen, missing = [], set(), []
+    for i in ids:
+        c = w["chars"][i]
+        if c["kind"] == "person" and c["third"]:
+            pron.append(dict(speaker="Narrator", listener=c["name"], mode="narration", state="-", refer=c["third"]))
+    for p in chunk:
+        if p["mode"] not in ("speech", "thought") or p["spk_id"] is None:
+            continue
+        rule = resolve_rule(w["rules"], p["spk_id"], p["lst_id"], p["mode"], p["state"], p["pos"])
+        if rule is None:
+            key = (p["spk"], p["lst"], p["mode"], p["state"] or "normal")
+            if key not in missing:
+                missing.append(key)
+            continue
+        if rule["id"] in seen:
+            continue
+        seen.add(rule["id"])
+        pron.append(dict(speaker=p["spk"], listener=p["lst"] or NO_LISTENER, mode=p["mode"], state=rule["state"],
+                         self=rule["self"], address=rule["address"], refer=rule["refer"]))
+
+    # 3) Thuật ngữ: chỉ những mục xuất hiện trong chunk
+    gloss = []
+    for g in w["glossary"]:
+        if any(rx.search(text) for rx in g["rx"]):
+            gloss.append(dict(src=g["src"], vi=g["src"] if g["keep"] else g["tgt"],
+                              note="giữ nguyên" if g["keep"] else (g["note"] or None)))
+
+    # 4) Cảnh
+    sc = scene_for(w, ch, first)
+    scene = {}
+    if sc:
+        scene = dict(location=sc["location"] or "-", time=sc["time"] or "-", mood=sc["mood"] or "-")
+        if sc["summary"]:
+            scene["summary"] = sc["summary"]
+
+    ctx = dict(style_guide=w["style_guide"], scene=scene, characters=persons + groups,
+               pronouns=pron, glossary=gloss, facts=[])
+    return ctx, missing
+
+
+def para_records(chunk):
+    """Đánh nhãn [P1], [P2]... cho các đoạn của chunk."""
+    return [dict(id=f"P{i}", para=p["para"], mode=p["mode"], speaker=p["spk"] or "-", listener=p["lst"],
+                 state=p["state"] or "-", text=p["source"]) for i, p in enumerate(chunk, start=1)]
+
+
+def render(w, chunk, with_target=False):
+    ctx, missing = build_context(w, chunk)
+    paras = para_records(chunk)
+    target = [p["target"] or "" for p in chunk] if with_target else None
+    msgs = PT.build_messages(ctx, paras, prev=None, examples=None, target=target)
+    return msgs, ctx, missing
+
+
+# ---------------------------------------------------------------- CLI
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--show", nargs=2, type=int, metavar=("CHAPTER", "CHUNK_INDEX"))
+    ap.add_argument("--target", action="store_true", help="in thêm câu trả lời mẫu (bản dịch gold)")
+    ap.add_argument("--stats", action="store_true")
+    args = ap.parse_args()
+    if not (args.show or args.stats):
+        ap.error("chọn --show CHAPTER INDEX hoặc --stats")
+
+    from step2_check_db import get_conn
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        w = load_world(cur, get_book_id(cur, BOOK_KEY))
+        if args.show:
+            ch, idx = args.show
+            chunk = chunk_paras(w["paras"][ch])[idx]
+            msgs, ctx, missing = render(w, chunk, args.target)
+            for m in msgs:
+                print(f"\n######## role: {m['role']} ########")
+                print(m["content"])
+            print("\n" + "=" * 70)
+            print(f"Chương {ch} chunk #{idx}: đoạn {chunk[0]['para']}-{chunk[-1]['para']} | "
+                  f"{len(ctx['characters'])} nhân vật | {len(ctx['pronouns'])} dòng xưng hô | "
+                  f"{len(ctx['glossary'])} thuật ngữ | prompt {len(msgs[1]['content'])} ký tự")
+            if missing:
+                print("Chưa có rule xưng hô cho:", missing)
+        else:
+            rows, miss_all = [], Counter()
+            for ch in sorted(w["paras"]):
+                for i, chunk in enumerate(chunk_paras(w["paras"][ch])):
+                    msgs, ctx, missing = render(w, chunk, True)
+                    rows.append((ch, i, len(msgs[1]["content"]), len(msgs[2]["content"])))
+                    for m in missing:
+                        miss_all[m] += 1
+            ins = [r[2] for r in rows]
+            outs = [r[3] for r in rows]
+            print(f"{len(rows)} chunk | prompt: nhỏ nhất {min(ins)}, lớn nhất {max(ins)}, "
+                  f"trung bình {sum(ins) // len(ins)} ký tự | đáp án (bản dịch): lớn nhất {max(outs)} ký tự")
+            big = max(rows, key=lambda r: r[2] + r[3])
+            print(f"Chunk dài nhất (prompt + đáp án): chương {big[0]} #{big[1]} = {big[2] + big[3]} ký tự")
+            if miss_all:
+                print("\nKhoá xưng hô chưa có rule (số chunk bị ảnh hưởng):")
+                for k, n in miss_all.most_common():
+                    print(f"  {k}: {n}")
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    main()
