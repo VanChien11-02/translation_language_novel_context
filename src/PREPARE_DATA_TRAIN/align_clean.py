@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
-"""
+r"""
 Stage 1 - Align & Clean  (+ tạo bảng gán nhãn cho Stage 1.5)
 
 Chạy:
+    Chỉ đọc nhân vật từ sql
     python align_clean.py --source bản_gốc_1.txt --target bản_dịch.txt --out out_dir
+
+    Vừa đọc từ SQL Server, vừa gộp thêm nhân vật mới từ characters.csv
+    python align_clean.py --source bản_gốc_1.txt --target bản_dịch.txt --chars-csv seed/characters.csv --out E:\app\translation_language_novel_context\data\chapters_3_4\out
+
+    Chỉ đọc nhân vật từ characters.csv, không đụng DB:
+    python align_clean.py --source bản_gốc_1.txt --target bản_dịch.txt --no-db --out E:\app\translation_language_novel_context\data\chapters_3_4\out
 
 Đầu ra (trong out_dir):
     aligned_pairs.csv       một dòng / đoạn gốc: source_en, target_vi, kind, conf, flags
@@ -13,13 +20,38 @@ Chạy:
 import argparse, csv, math, os, re, sys, unicodedata
 from collections import defaultdict
 
-# ----------------------------------------------------------------- CẤU HÌNH
-BOOK_KEY = "blue-archive"
-KNOWN_CHARS = ["Sensei", "Arona", "Plana", "Yuuka", "Saori", "Black Suit"]
-STATES = ["normal", "worried", "hostile", "sarcastic", "panic", "regret",
-          "pleading", "joking", "serious", "sad", "tired", "happy", "suffer", "chill"]
-GROUPS = ["Arona, Plana", "Group"]      # nhãn nhóm; cập nhật qua --chars-csv
-MODES = ["speech", "thought", "narration", "system", "sfx"]
+_STEPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steps")
+if _STEPS_DIR not in sys.path:
+    sys.path.insert(0, _STEPS_DIR)
+
+from step1_read_excel import MODES, STATES
+from step3_import_db import BOOK_KEY
+
+KNOWN_CHARS = []
+GROUPS = []
+
+def load_chars_from_db(book_key=BOOK_KEY):
+    from step2_check_db import get_conn
+    from step3_import_db import get_book_id
+
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        book_id = get_book_id(cur, book_key)
+        cur.execute(
+            "SELECT Name, CharacterKind FROM dbo.Characters "
+            "WHERE BookId = ? ORDER BY CharacterId",
+            (book_id,),
+        )
+        persons, groups = [], []
+        for name, kind in cur.fetchall():
+            if kind == "person":
+                persons.append(name)
+            elif kind == "group":
+                groups.append(name)
+        return persons, groups
+    finally:
+        conn.close()
 
 # Bản dịch: bỏ mọi đoạn trước đoạn bắt đầu bằng chuỗi này (tiêu đề + độc thoại mở đầu + * * *)
 TARGET_START_AT = "Bên trong một chiếc taxi"
@@ -37,8 +69,8 @@ FLAG_PATTERNS = [
     (re.compile(r"(?<!\w)bạn(?!\w)"), "'bạn' -> xem lại (Plana/Arona nói với Sensei dùng 'thầy')"),
 ]
 
-CH_SRC = re.compile(r"^Chapter\s+(\d+)\s*[:.\-]\s*(.*)$", re.I)
-CH_TGT = re.compile(r"^Chương\s+(\d+)\s*[:.\-]\s*(.*)$", re.I)
+CH_SRC = re.compile(r"^[#\s]*Chapter\s+(\d+)\s*[:.\-]\s*(.*?)[#\s]*$", re.I)
+CH_TGT = re.compile(r"^[#\s]*Chương\s+(\d+)\s*[:.\-]\s*(.*?)[#\s]*$", re.I)
 SEP = re.compile(r"^(\*\s*){3}$|^[-_=]{3,}$")
 JUNK = re.compile(r"^[+\-_=~\s]*$")
 
@@ -245,10 +277,21 @@ def guess_mode(s):
     return "narration"
 
 
+THIRD_PERSON_SENSEI_EN = re.compile(
+    r"\bSensei(?:'s|\s+(?:is|was|has|had|can|could|will|would|did|doesn't|didn't|felt|looked|turned|went|came|tried|said))\b"
+    r"|\b(?:Where|Who|What|Is|Was)\s+(?:is|was)\s+Sensei\b"
+    r"|\b(?:kill|find|hate|hated|protect|save|saving|for|about|of|to)\s+Sensei\b",
+    re.I,
+)
+DIRECT_SENSEI_EN = re.compile(r"(?:^|[,“\"…\-]\s*)(?:S-)?Sensei(?=[,!?….”\"'\s]|$)")
+
+
 def guess_labels(rows):
     """Điền sẵn mode/speaker/listener/state bằng luật đơn giản (chỉ là ĐOÁN, bạn duyệt lại)."""
-    hist = []  # người nói đã xác định của các đoạn speech gần nhất
+    hist = []  # người nói đã xác định của các đoạn speech gần nhất trong cảnh hiện tại
     for k, r in enumerate(rows):
+        if r.get("scene_break"):
+            hist.clear()
         s = r["source_en"]
         mode = guess_mode(s)
         r["mode"], r["speaker"], r["listener"], r["state"] = mode, "", "", "normal"
@@ -259,15 +302,19 @@ def guess_labels(rows):
         elif mode == "speech":
             spk = ""
             prev = rows[k - 1] if k > 0 else None
-            if prev is not None and prev["mode"] == "narration":
+            if prev is not None and prev["mode"] == "narration" and not r.get("scene_break"):
                 spk = subject_name(prev["source_en"]) or ""
             elif prev is not None and prev["mode"] == "speech" and hist:
-                # đối thoại xen kẽ: lấy người nói khác gần nhất
+                # đối thoại xen kẽ: lấy người nói khác gần nhất trong cùng cảnh
                 for sp in reversed(hist[-6:]):
                     if sp != hist[-1]:
                         spk = sp
                         break
-            vocative = re.search(r"\bSensei\b", s) is not None and not spk == "Sensei"
+            vocative = (
+                bool(DIRECT_SENSEI_EN.search(s))
+                and not THIRD_PERSON_SENSEI_EN.search(s)
+                and spk != PROTAGONIST
+            )
             if spk:
                 hist.append(spk)
             r["speaker"] = spk
@@ -333,6 +380,8 @@ def write_xlsx(rows, path):
             lst[f"{col}{i}"].font = Font(name=F)
     last = ws.max_row
     def dv(col, lcol, n):
+        if last < 2:
+            return
         d = DataValidation(type="list", formula1=f"=Lists!${lcol}$2:${lcol}${n + 1}", allow_blank=True,
                            showErrorMessage=False)
         ws.add_data_validation(d)
@@ -378,15 +427,39 @@ def main():
     ap.add_argument("--target", help="bỏ trống nếu là chương mới chưa có bản dịch")
     ap.add_argument("--chars-csv", help="seed/characters.csv: nạp danh sách nhân vật cho dropdown + đoán nhãn")
     ap.add_argument("--out", default="out")
+    ap.add_argument("--no-db", action="store_true", help="không đọc danh sách nhân vật từ SQL Server")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
+    # Lấy danh sách nhân vật từ DB + chars_csv
+    persons, groups = [], []
+    if not a.no_db:
+        try:
+            persons, groups = load_chars_from_db(BOOK_KEY)
+        except Exception as e:  # DB tắt / chưa cài pyodbc: vẫn chạy được bằng characters.csv
+            print(f"CẢNH BÁO: không đọc được nhân vật từ SQL Server ({type(e).__name__}: {str(e)[:120]}). "
+                  f"Sẽ chỉ dùng --chars-csv (thêm --no-db để tắt cảnh báo này).", file=sys.stderr)
     if a.chars_csv:
         with open(a.chars_csv, encoding="utf-8-sig", newline="") as f:
             rows_c = list(csv.DictReader(f))
-        KNOWN_CHARS[:] = [r["name"] for r in rows_c if r.get("kind", "person") == "person"]
-        GROUPS[:] = [r["name"] for r in rows_c if r.get("kind") == "group"]
+        for r in rows_c:
+            name = (r.get("name") or "").strip()
+            kind = (r.get("kind") or "person").strip()
+            if not name:
+                continue
+            if kind == "person" and name not in persons:
+                persons.append(name)
+            elif kind == "group" and name not in groups:
+                groups.append(name)
+    KNOWN_CHARS[:] = persons
+    GROUPS[:] = groups
+    if not KNOWN_CHARS:
+        print("CẢNH BÁO: danh sách nhân vật trống nên không đoán được speaker/listener. "
+              "Hãy truyền --chars-csv seed/characters.csv hoặc bật kết nối SQL Server.", file=sys.stderr)
+
     src_ch, src_ign = split_chapters([norm_src(p) for p in read_paras(a.source)], CH_SRC)
+    if not src_ch:
+        raise SystemExit("Không tìm thấy tiêu đề 'Chapter ...' nào trong --source (kiểm tra lại đúng file EN chưa).")
     tgt_ch, tgt_ign = (split_chapters(read_paras(a.target), CH_TGT) if a.target else (None, []))
 
     # bỏ phần mở đầu của bản dịch (chương đầu)
