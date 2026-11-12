@@ -6,3 +6,7 @@ data/history.jsonl
 data/cache.json
 *.pyc
 docs/
+
+src/PREPARE_DATA_TRAIN/study/
+src/PREPARE_DATA_TRAIN/legacy/
+data/
