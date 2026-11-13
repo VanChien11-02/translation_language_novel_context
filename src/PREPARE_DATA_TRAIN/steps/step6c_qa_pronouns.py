@@ -19,16 +19,16 @@ from collections import Counter, defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 STAGE1_DIR = os.path.abspath(os.path.join(HERE, ".."))
 FINETUNE_DIR = os.path.abspath(os.path.join(STAGE1_DIR, "..", "FINE-TUNE_MODEL"))
-for _d in (HERE, STAGE1_DIR, FINETUNE_DIR):
+for _d in (STAGE1_DIR, FINETUNE_DIR):
     if _d not in sys.path:
         sys.path.insert(0, _d)
 
 import pronoun_qa as QA
 from check_chapter_files import CH_SRC, CH_TGT, LOOKS_SRC, LOOKS_TGT, read_paras, split
-from step1_read_excel import read_rows
-from step4_seed_lookup import read_csv
-from step5_pronoun_rules import pos
-from step9_context import parse_names, word_rx
+from steps.step1_read_excel import read_rows
+from steps.step4_seed_lookup import read_csv
+from steps.step5_pronoun_rules import pos
+from steps.step9_context import parse_names, word_rx
 
 NEEDS_RULE = ("speech", "thought")
 
