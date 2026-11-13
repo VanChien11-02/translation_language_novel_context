@@ -38,14 +38,11 @@ import warnings
 from collections import defaultdict
 from pathlib import Path
 
-_STEPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steps")
-if _STEPS_DIR not in sys.path:
-    sys.path.insert(0, _STEPS_DIR)
-
-from step1_read_excel import MODES, STATES, read_rows
-from step4_seed_lookup import read_csv
-from step5_pronoun_rules import pos
-from step6c_qa_pronouns import QA, resolve_csv_rule
+from stage1 import parse_chapters
+from steps.step1_read_excel import MODES, STATES, read_rows
+from steps.step4_seed_lookup import read_csv
+from steps.step5_pronoun_rules import pos
+from steps.step6c_qa_pronouns import QA, resolve_csv_rule
 
 PROMPT_VERSION = "v1"
 MAX_SCENE_PARAS = 80
@@ -146,12 +143,58 @@ def pick_few_shots(few_shot_xlsx, max_items=8):
     return picked
 
 
+def split_aliases(raw):
+    return [x.strip() for x in re.split(r"[|;]", raw or "") if x.strip()]
+
+
+def build_alias_map(chars):
+    """Ánh xạ tên chính + mọi alias (không phân biệt hoa/thường) -> tên chuẩn trong characters.csv."""
+    amap = {"narrator": "Narrator"}
+    for c in chars:
+        cname = (c.get("name") or "").strip()
+        if not cname:
+            continue
+        amap[cname.lower()] = cname
+        for al in split_aliases(c.get("aliases")):
+            amap.setdefault(al.lower(), cname)
+    return amap
+
+
+def _normalize_char_field(val, alias_map=None):
+    """Ánh xạ alias -> tên chính và sắp xếp thành viên nhóm theo bảng chữ cái."""
+    v = (val or "").strip()
+    if not v:
+        return ""
+    if alias_map and v.lower() in alias_map:
+        v = alias_map[v.lower()]
+    elif alias_map and "," in v:
+        v = ", ".join(alias_map.get(x.strip().lower(), x.strip()) for x in v.split(",") if x.strip())
+    if "," in v:
+        v = ", ".join(sorted({x.strip() for x in v.split(",") if x.strip()}, key=lambda s: s.lower()))
+    return v
+
+
+def resolve_char_name(val, valid_names, alias_map=None):
+    v = _normalize_char_field(val, alias_map)
+    if not v:
+        return ""
+    if v in valid_names:
+        return v
+    if "," in v:
+        parts = [x.strip() for x in v.split(",") if x.strip()]
+        if all(p in valid_names for p in parts):
+            return v
+    return UNKNOWN_LABEL
+
+
 def format_chars_block(chars):
     lines = []
     for c in chars:
         desc = (c.get("description") or "").strip()
+        aliases = split_aliases(c.get("aliases"))
+        al_txt = f" [tên gọi khác: {' | '.join(aliases)}]" if aliases else ""
         extra = f" | {desc}" if desc else ""
-        lines.append(f"- {c['name']} ({c.get('kind') or 'person'}, {c.get('gender') or '?'}){extra}")
+        lines.append(f"- {c['name']} ({c.get('kind') or 'person'}, {c.get('gender') or '?'}){al_txt}{extra}")
     lines.append(f"- {UNKNOWN_LABEL} (chỉ dùng khi thật sự không thể suy ra từ ngữ cảnh)")
     return "\n".join(lines)
 
@@ -185,7 +228,8 @@ def build_pass_prompt(ch_num, ch_rows, target_rows, chars, rules, focus_states, 
         vi_note = (
             "\n[BẢNG THAM KHẢO XƯNG HÔ ĐẢO NGƯỢC (CHỈ LÀ BẰNG CHỨNG CHO speaker/listener)]\n"
             + invert_pronoun_rules(rules)
-            + "\nLƯU Ý CHỐNG VÒNG TRÒN: Chỉ dùng bản dịch VI + bảng trên để suy `speaker` và `listener`. "
+            + "\nLƯU Ý CHỐNG VÒNG TRÒN: Chỉ dùng bản dịch VI + bảng trên để suy `speaker` và `listener` "
+            "(ví dụ: VI tự xưng 'em' và gọi 'thầy/Sensei' thì speaker là học sinh và listener là 'Sensei', KHÔNG ĐƯỢC gán ngược speaker='Sensei'). "
             "TUYỆT ĐỐI KHÔNG dùng đại từ tiếng Việt để suy `state` (state luôn đặt từ cảm xúc bản EN).\n"
         )
 
@@ -196,15 +240,27 @@ Hãy đọc TOÀN BỘ ngữ cảnh Chương {ch_num} dưới đây, rồi trả
 {format_chars_block(chars)}
 {vi_note}{fs_block}
 [QUY TẮC BẮT BUỘC]
-1. `mode` thuộc: {MODES}.
+1. `mode` thuộc: {MODES} (tuân thủ nghiêm ngặt dấu câu của đoạn gốc EN):
+   - Đoạn bọc trong dấu ngoặc kép `"..."` hoặc `“...”` -> BẮT BUỘC `mode = "speech"` (kể cả lời thoại trong hồi tưởng; khi đó đặt `state = "recall"`).
+   - Đoạn bọc trong dấu ngoặc đơn `'...'` hoặc `‘...’` -> BẮT BUỘC `mode = "thought"` (nếu là hồi tưởng hoặc tưởng tượng thì đặt `state = "recall"` hoặc `"imagine"`).
+   - Đoạn bọc trong `「...」` (tin nhắn hệ thống, bảng thông báo, hoặc viết nhật ký/ghi chú) -> `mode = "system"` (nếu là viết nhật ký thì đặt `state = "write"`).
+   - Tiếng động ngắn đứng riêng (`Bang!`, `Kwaaaaang!`, `BEEP!`) -> `mode = "sfx"`.
+   - Còn lại là lời dẫn truyện -> `mode = "narration"`.
 2. `speaker` và `listener`:
    - `narration` -> speaker = "Narrator", listener = "".
    - `sfx` / `system` -> speaker = "", listener = "".
-   - `speech` / `thought` -> `speaker` PHẢI chọn đúng tên trong danh sách hợp lệ: {allowed_names}. Nếu là độc thoại / chưa rõ người nghe thì `listener` = "".
+   - `speech` / `thought` -> `speaker` PHẢI chọn đúng tên chính trong danh sách hợp lệ: {allowed_names} (nếu truyện dùng tên trong mục `[tên gọi khác: ...]` thì phải quy về tên chính). Nếu là độc thoại / chưa rõ người nghe thì `listener` = "".
+   - QUY TẮC XÁC ĐỊNH `listener`: Nếu trong câu thoại có gọi trực tiếp tên hoặc danh xưng một người (vocative ở đầu/giữa/cuối câu, vd `"Sensei, ..."`, `"... right, Sensei?"`, `"Misaki, ..."`, `"Darling~"`), thì người được gọi đó GẦN NHƯ CHẮC CHẮN là `listener` (trừ khi đang nói với người thứ 3 về người đó).
    - Không tự bịa tên ngoài danh sách; nếu nhân vật chưa có trong danh sách thì chọn `{UNKNOWN_LABEL}` và giải thích ở `reason`.
-3. `state`:
+3. `state` thuộc {STATES}:
    - Mặc định là `"normal"`.
-   - Chỉ trọng tâm phân loại chính xác các state có rule xưng hô riêng: {focus_states} (chỉ dựa vào hành động/cảm xúc trong bản gốc EN). Các cảm xúc khác có thể để `"normal"` hoặc chọn trong {STATES}.
+   - Trọng tâm phân loại chính xác các state có rule xưng hô riêng: {focus_states} (chỉ dựa vào hành động/cảm xúc trong bản gốc EN).
+   - Hướng dẫn chọn `state` sát cảm xúc câu thoại/suy nghĩ:
+     * Câu hỏi ngạc nhiên, bối rối, nghi vấn chưa hiểu tình huống (`"Huh?"`, `"What do you mean...?"`, `"I-Is it...?"`) -> `"confused"`.
+     * Quát mắng, nổi giận -> `"angry"`; thù địch, muốn giết/tấn công -> `"hostile"`; mỉa mai, châm chọc -> `"sarcastic"`.
+     * Hoảng loạn, sợ hãi cực độ -> `"panic"`; lo lắng -> `"worried"`; van nài, cầu xin -> `"pleading"`; ăn năn, xin lỗi -> `"regret"`.
+     * Buồn bã, bật khóc -> `"sad"`; đau đớn thể xác/bị thương -> `"suffer"`; mệt mỏi, thở dài (`Sigh...`, `tiring`) -> `"tired"`; khó chịu, bất an -> `"uncomfortable"`.
+     * Hồi tưởng lại lời nói/ký ức quá khứ -> `"recall"`; tưởng tượng tình huống trong đầu -> `"imagine"`; ghi chép/nhật ký `「...」` -> `"write"`.
 4. `reason`: trích 1 cụm ngắn (<= 15 từ) làm bằng chứng (ví dụ `"cô gái tóc xanh da trời xuất hiện trên tablet"`).
 
 [NGỮ CẢNH TOÀN BỘ CHƯƠNG {ch_num}]
@@ -213,7 +269,7 @@ Hãy đọc TOÀN BỘ ngữ cảnh Chương {ch_num} dưới đây, rồi trả
 
 
 # ---------------------------------------------------------------- Cache + gọi Gemini
-def load_gemini():
+def load_gemini(timeout_ms=45000):
     from dotenv import load_dotenv
     from google import genai
     from google.genai import types
@@ -225,7 +281,7 @@ def load_gemini():
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise SystemExit(f"Thiếu GEMINI_API_KEY trong {env_path} hoặc biến môi trường.")
-    return genai.Client(api_key=api_key), types
+    return genai.Client(api_key=api_key, http_options={"timeout": timeout_ms}), types
 
 
 def call_cached_gemini(client, types_mod, model, prompt, cache_dir, meta_tag, retries=3, delay=0.0):
@@ -274,16 +330,37 @@ def rule_sig(rule):
     )
 
 
-def evaluate_dual_pass(r, p1, p2, rules, valid_names, focus_states):
+_SENSEI_WRONG_SELF_RX = re.compile(
+    r"(?<![A-Za-zÀ-ỹ])(?:em xin lỗi|em không|em đã|em sẽ|em muốn|em nghĩ|cho dù em|cứ giận em|oán trách em|chúng em)(?![A-Za-zÀ-ỹ])",
+    re.I,
+)
+
+
+def _detect_vocative(sen, valid_names, alias_map):
+    """Nếu câu thoại gọi trực tiếp tên nhân vật ở đầu câu ('Sensei, ...') hoặc cuối câu ('..., Sensei?'), trả về tên chuẩn."""
+    s = sen.strip().strip('"“”\'‘’').strip()
+    if not s:
+        return None
+    # Bỏ qua dạng sở hữu ('s) hoặc đi sau giới từ/động từ ngôi 3
+    for cand_low, canon in sorted((alias_map or {}).items(), key=lambda x: len(x[0]), reverse=True):
+        if canon in ("Narrator", "Group", "People") or len(cand_low) < 3:
+            continue
+        esc = re.escape(cand_low)
+        rx_start = re.compile(rf"^(?:[A-Za-z]-)?{esc}\s*[,!.?…~]", re.I)
+        rx_end = re.compile(rf",\s*(?:[A-Za-z]-)?{esc}\s*[?.!…~]*$", re.I)
+        if rx_start.search(s) or rx_end.search(s):
+            return canon
+    return None
+
+
+def evaluate_dual_pass(r, p1, p2, rules, valid_names, focus_states, alias_map=None):
     """Gộp kết quả 2 lượt và phân loại màu ('green' / 'orange') theo hệ quả đại từ."""
     ch, pa = int(r["chapter"]), int(r["para"])
+    sen = str(r.get("source_en") or "").strip()
     tvi = str(r.get("target_vi") or "").strip()
 
     def norm_name(v):
-        v = (v or "").strip()
-        if "," in v:
-            v = ", ".join(x.strip() for x in v.split(",") if x.strip())
-        return v if v in valid_names else (UNKNOWN_LABEL if v else "")
+        return resolve_char_name(v, valid_names, alias_map=alias_map)
 
     m1 = p1.mode if p1 else str(r.get("mode") or "narration")
     m2 = p2.mode if p2 else m1
@@ -308,7 +385,8 @@ def evaluate_dual_pass(r, p1, p2, rules, valid_names, focus_states):
         qa_flag = "ok" if m1 == m2 else f"khác mode ({m1} vs {m2})"
         color = "green" if (m1 == m2 and conf != "low") else "orange"
         return dict(mode=mode, speaker=("Narrator" if mode == "narration" else ""),
-                    listener="", state="normal", conf=conf, reason=reason, qa_flag=qa_flag, color=color)
+                    listener="", state=(state if state == "write" else "normal"),
+                    conf=conf, reason=reason, qa_flag=qa_flag, color=color)
 
     r1 = resolve_csv_rule(rules, s1, l1, m1, st1, pos(ch, pa)) if s1 and s1 != UNKNOWN_LABEL else None
     r2 = resolve_csv_rule(rules, s2, l2, m2, st2, pos(ch, pa)) if s2 and s2 != UNKNOWN_LABEL else None
@@ -322,6 +400,26 @@ def evaluate_dual_pass(r, p1, p2, rules, valid_names, focus_states):
         # Ngoại lệ nhân vật mới chưa có rule: phải so nhãn thô
         if (s1, l1) != (s2, l2):
             reasons.append(f"chưa có rule, lệch nhãn ({s1}>{l1 or '-'} vs {s2}>{l2 or '-'})")
+
+    # Kiểm tra dấu ngoặc vs mode (chống nhầm speech <-> thought)
+    if sen:
+        if sen[:1] in ('"', "“") and mode == "thought":
+            reasons.append("lệch dấu ngoặc kép vs thought")
+        elif sen[:1] in ("'", "‘") and sen[-1:] in ("'", "’") and mode == "speech":
+            reasons.append("lệch dấu ngoặc đơn vs speech")
+
+    # Kiểm tra vocative (gọi tên trực tiếp trong câu thoại) để nâng chất lượng listener
+    if mode == "speech" and sen:
+        voc = _detect_vocative(sen, valid_names, alias_map)
+        if voc and voc != spk:
+            if not lst:
+                lst = voc
+            elif voc not in [x.strip() for x in lst.split(",")]:
+                reasons.append(f"gọi trực tiếp '{voc}' nhưng listener='{lst}'")
+
+    # Kiểm tra ngược vai Sensei ngay cả khi cặp nhân vật mới chưa có rule trong pronoun_rules.csv
+    if mode == "speech" and spk == "Sensei" and tvi and _SENSEI_WRONG_SELF_RX.search(tvi):
+        reasons.append("nghi ngược vai Sensei (VI tự xưng em)")
 
     # Đối chiếu ngược chiều với đại từ trong bản dịch gold bằng rule của nhãn đề xuất
     r_sel = resolve_csv_rule(rules, spk, lst, mode, state, pos(ch, pa)) if spk and spk != UNKNOWN_LABEL else None
@@ -500,7 +598,17 @@ def write_llm_columns(xlsx_path, out_path, updates_by_key):
     return written
 
 
-def _valid_name_tokens(val, valid_names, allow_narrator=False):
+def _normalize_merged_labels(lm, ls, ll, lst, sen, alias_map):
+    """Chuẩn hóa mode/state theo Phương án A và ánh xạ alias/thứ tự nhóm trước khi gộp."""
+    if lm == "write":
+        lm, ls, ll, lst = "system", "", "", "write"
+    elif lm in ("recall", "imagine"):
+        if lst in ("", "normal"):
+            lst = lm
+        lm = "thought" if (sen[:1] in ("'", "‘") and sen[-1:] in ("'", "’")) else "speech"
+    if lst == "tried":
+        lst = "tired"
+    return lm, _normalize_char_field(ls, alias_map), _normalize_char_field(ll, alias_map), lst
     if not val:
         return True
     if val in valid_names or (allow_narrator and val == "Narrator"):
@@ -515,14 +623,13 @@ def merge_llm_to_main(xlsx_path, out_path, chapters=None, seed_dir=None, dry_run
     from openpyxl.styles import Font, PatternFill
 
     valid_names = None
+    alias_map = None
     if seed_dir:
         chars = read_csv(os.path.join(seed_dir, "characters.csv"))
         valid_names = {c["name"] for c in chars if (c.get("name") or "").strip()}
+        alias_map = build_alias_map(chars)
 
-    wanted = None
-    if chapters:
-        from stage1 import parse_chapters
-        wanted = parse_chapters(chapters)
+    wanted = parse_chapters(chapters) if chapters else None
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -571,6 +678,7 @@ def merge_llm_to_main(xlsx_path, out_path, chapters=None, seed_dir=None, dry_run
         ls = norm(ws.cell(row_num, col_idx["llm_speaker"]).value)
         ll = norm(ws.cell(row_num, col_idx["llm_listener"]).value)
         lst = norm(ws.cell(row_num, col_idx["llm_state"]).value) or ("normal" if lm else "")
+        sen = norm(ws.cell(row_num, col_idx["source_en"]).value) if "source_en" in col_idx else ""
 
         if not is_cllm or not lm:
             if is_conf:
@@ -578,6 +686,8 @@ def merge_llm_to_main(xlsx_path, out_path, chapters=None, seed_dir=None, dry_run
             else:
                 not_approved += 1
             continue
+
+        lm, ls, ll, lst = _normalize_merged_labels(lm, ls, ll, lst, sen, alias_map)
 
         cur_m = norm(ws.cell(row_num, col_idx["mode"]).value)
         cur_s = norm(ws.cell(row_num, col_idx["speaker"]).value)
@@ -621,6 +731,11 @@ def merge_llm_to_main(xlsx_path, out_path, chapters=None, seed_dir=None, dry_run
                 cell.value = val
                 cell.fill = clear_fill
                 cell.font = cell_font
+            # Đồng bộ ngược lại cột llm_* nếu đã chuẩn hóa theo Phương án A / alias
+            ws.cell(row_num, col_idx["llm_mode"]).value = lm
+            ws.cell(row_num, col_idx["llm_speaker"]).value = ls if ls else None
+            ws.cell(row_num, col_idx["llm_listener"]).value = ll if ll else None
+            ws.cell(row_num, col_idx["llm_state"]).value = lst
         merged += 1
 
     if not dry_run and merged > 0:
@@ -684,6 +799,7 @@ def main():
     ap.add_argument("--few-shot-xlsx", help="Excel Ch.1-2 đã duyệt để rút ví dụ mẫu từ Chương 1")
     ap.add_argument("--cache-dir", help="thư mục lưu JSON thô + cache (mặc định <thư_mục_xlsx>/llm_cache)")
     ap.add_argument("--delay", type=float, default=0.0, help="nghỉ giữa các request (giây) để tránh vượt RPM")
+    ap.add_argument("--retries", type=int, default=3, help="số lần thử lại khi lỗi mạng/503 (mặc định 3)")
     ap.add_argument("--eval-gold", help="Excel gold để chấm độ chính xác vùng xanh/cam (không ghi đè)")
     ap.add_argument("--merge-llm", action="store_true",
                     help="gộp các dòng confirmed_llm=Y sang mode/speaker/listener/state + confirmed=Y (không gọi API)")
@@ -702,7 +818,6 @@ def main():
         warnings.simplefilter("ignore", UserWarning)
         rows = read_rows(a.xlsx)
     if a.chapters:
-        from stage1 import parse_chapters
         wanted = parse_chapters(a.chapters)
         rows = [r for r in rows if int(r["chapter"]) in wanted]
     if not rows:
@@ -711,6 +826,7 @@ def main():
     chars = read_csv(os.path.join(a.seed, "characters.csv"))
     rules = read_csv(os.path.join(a.seed, "pronoun_rules.csv"))
     valid_names = {c["name"] for c in chars}
+    alias_map = build_alias_map(chars)
     focus_states = important_states(rules)
     few_shots = pick_few_shots(a.few_shot_xlsx)
     cache_dir = a.cache_dir or os.path.join(os.path.dirname(os.path.abspath(a.xlsx)), "llm_cache")
@@ -746,14 +862,15 @@ def main():
     m2 = a.model_2 or a.model
     updates_by_key = {}
     hits_cache = calls_api = 0
+    retries = max(1, a.retries)
 
     for ch, ch_rows, batch, need in plan:
         tag = f"ch{ch}_p{batch[0]['para']}-{batch[-1]['para']}"
         p1_prompt = build_pass_prompt(ch, ch_rows, need, chars, rules, focus_states, few_shots, with_vi=False)
         p2_prompt = build_pass_prompt(ch, ch_rows, need, chars, rules, focus_states, few_shots, with_vi=True)
 
-        res1, c1 = call_cached_gemini(client, types_mod, m1, p1_prompt, cache_dir, tag + "_en", delay=a.delay)
-        res2, c2 = call_cached_gemini(client, types_mod, m2, p2_prompt, cache_dir, tag + "_envi", delay=a.delay)
+        res1, c1 = call_cached_gemini(client, types_mod, m1, p1_prompt, cache_dir, tag + "_en", retries=retries, delay=a.delay)
+        res2, c2 = call_cached_gemini(client, types_mod, m2, p2_prompt, cache_dir, tag + "_envi", retries=retries, delay=a.delay)
         hits_cache += int(c1) + int(c2)
         calls_api += int(not c1) + int(not c2)
 
@@ -761,7 +878,9 @@ def main():
         map2 = {it.para: it for it in res2.items}
         for r in need:
             pa = int(r["para"])
-            updates_by_key[(ch, pa)] = evaluate_dual_pass(r, map1.get(pa), map2.get(pa), rules, valid_names, focus_states)
+            updates_by_key[(ch, pa)] = evaluate_dual_pass(
+                r, map1.get(pa), map2.get(pa), rules, valid_names, focus_states, alias_map=alias_map
+            )
 
     n_green = sum(1 for v in updates_by_key.values() if v["color"] == "green")
     n_orange = sum(1 for v in updates_by_key.values() if v["color"] == "orange")

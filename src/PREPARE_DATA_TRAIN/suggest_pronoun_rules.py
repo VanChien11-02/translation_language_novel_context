@@ -29,17 +29,13 @@ import time
 import warnings
 from collections import Counter, defaultdict
 
-_STEPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steps")
-if _STEPS_DIR not in sys.path:
-    sys.path.insert(0, _STEPS_DIR)
-
 from auto_label import load_gemini
 from extract_seed import append_csv
 from stage1 import parse_chapters
-from step1_read_excel import MODES, STATES, read_rows
-from step4_seed_lookup import read_csv
-from step5_pronoun_rules import pos
-from step6c_qa_pronouns import QA, resolve_csv_rule
+from steps.step1_read_excel import MODES, STATES, read_rows
+from steps.step4_seed_lookup import read_csv
+from steps.step5_pronoun_rules import pos
+from steps.step6c_qa_pronouns import QA, resolve_csv_rule
 
 PRONOUN_RULE_FIELDS = [
     "speaker", "listener", "mode", "state",
@@ -289,10 +285,11 @@ def suggest_with_gemini(missing_groups, chars, existing_rules, model, cache_dir)
         f"1. Mặc định mỗi cặp chỉ xuất 1 dòng với state='*'. Chỉ xuất thêm dòng có state cụ thể (vd 'hostile') nếu bản dịch VI THỰC SỰ đổi cặp đại từ ở trạng thái đó.\n"
         f"2. self_pronoun: cách speaker tự xưng (ngôi 1). address_pronoun: cách speaker gọi TRỰC TIẾP listener (ngôi 2). "
         f"   Nếu nhiều biến thể, ngăn cách bằng ' / ' theo thứ tự ưu tiên phổ biến nhất đứng đầu (vd 'thầy / Sensei').\n"
-        f"3. KHÔNG đưa đại từ chỉ NGƯỜI THỨ BA vào self_pronoun hoặc address_pronoun (vd Iori nói với Chinatsu nhắc Sensei là 'hắn', hay Saori nói với Wakamo 'Tránh xa thầy ra' thì 'hắn'/'thầy' là người thứ 3, bỏ ra khỏi self/address).\n"
-        f"4. refer_pronoun thường để trống ''; chỉ điền khi speaker=Group hoặc listener trống mà nhắc tới người thứ 3 là mục tiêu quy ước.\n"
-        f"5. Nếu trong ví dụ thực tế cặp đó không dùng tự xưng hoặc không dùng từ gọi người nghe, để chuỗi rỗng '' ở cột tương ứng (đừng bịa thêm).\n"
-        f"6. speaker, listener, mode giữ NGUYÊN Y HỆT tiêu đề mục '===' (nếu '(trống)' thì listener='')."
+        f"3. CHỈ ĐƯỢC CHỌN ĐẠI TỪ CÓ THẬT trong mục `tokens={...}` và câu `VI:` của từng cặp; TUYỆT ĐỐI KHÔNG tự bịa đại từ theo suy đoán ngoài văn bản (ví dụ: câu VI dùng 'tôi' và 'cô' thì ghi 'tôi' và 'cô', tuyệt đối không bịa thành 'tớ / cậu').\n"
+        f"4. KHÔNG đưa đại từ chỉ NGƯỜI THỨ BA vào self_pronoun hoặc address_pronoun (vd Iori nói với Chinatsu nhắc Sensei là 'hắn', hay Saori nói với Wakamo 'Tránh xa thầy ra' thì 'hắn'/'thầy' là người thứ 3, bỏ ra khỏi self/address).\n"
+        f"5. refer_pronoun thường để trống ''; chỉ điền khi speaker=Group hoặc listener trống mà nhắc tới người thứ 3 là mục tiêu quy ước.\n"
+        f"6. Nếu trong ví dụ thực tế cặp đó không dùng tự xưng hoặc không dùng từ gọi người nghe, để chuỗi rỗng '' ở cột tương ứng (đừng bịa thêm).\n"
+        f"7. speaker, listener, mode giữ NGUYÊN Y HỆT tiêu đề mục '===' (nếu '(trống)' thì listener='')."
     )
 
     os.makedirs(cache_dir, exist_ok=True)
@@ -324,7 +321,17 @@ def suggest_with_gemini(missing_groups, chars, existing_rules, model, cache_dir)
                     raise SystemExit(f"Lỗi gọi Gemini ({type(e).__name__}): {e}")
                 time.sleep(2 * (attempt + 1))
 
-    norm_sep = lambda s: " / ".join(x.strip() for x in re.split(r"[/,]", s or "") if x.strip())
+    def _filter_real_tokens(field_str, valid_toks, full_vi_lower):
+        kept = []
+        for x in re.split(r"[/,]", field_str or ""):
+            t = x.strip()
+            if not t:
+                continue
+            tl = t.lower()
+            if tl in valid_toks or re.search(rf"(?<!\w){re.escape(tl)}(?!\w)", full_vi_lower):
+                kept.append(t)
+        return " / ".join(kept)
+
     suggestions = []
     for it in raw.get("items", []):
         spk = (it.get("speaker") or "").strip()
@@ -335,12 +342,19 @@ def suggest_with_gemini(missing_groups, chars, existing_rules, model, cache_dir)
         if (spk, lst, mode) not in active:
             continue
         items_g, with_pron_g = active[(spk, lst, mode)]
+        valid_toks = {t.lower() for x in with_pron_g for t in x["tokens"]}
+        full_vi_lower = "\n".join(x["vi"].lower() for x in items_g)
         st = (it.get("state") or "*").strip() or "*"
         if st != "*" and st not in STATES:
             st = "*"
-        sp = norm_sep(it.get("self_pronoun"))
-        ad = norm_sep(it.get("address_pronoun"))
-        rf = norm_sep(it.get("refer_pronoun"))
+        sp = _filter_real_tokens(it.get("self_pronoun"), valid_toks, full_vi_lower)
+        ad = _filter_real_tokens(it.get("address_pronoun"), valid_toks, full_vi_lower)
+        rf = _filter_real_tokens(it.get("refer_pronoun"), valid_toks, full_vi_lower)
+        if not (sp or ad or rf):
+            # Nếu Gemini bịa đại từ không có trong văn bản -> fallback sang thống kê offline của cặp đó
+            off_sugs, _ = suggest_offline({(spk, lst, mode): items_g})
+            if off_sugs:
+                sp, ad, rf = off_sugs[0]["self"], off_sugs[0]["address"], off_sugs[0]["refer"]
         if not (sp or ad or rf):
             continue
         suggestions.append({
@@ -375,6 +389,17 @@ def _rule_key(r):
     )
 
 
+def _is_valid_char_or_group(name, valid_names):
+    if not name:
+        return True
+    if name in valid_names:
+        return True
+    if "," in name:
+        parts = [p.strip() for p in name.split(",") if p.strip()]
+        return len(parts) >= 2 and all(p in valid_names for p in parts)
+    return False
+
+
 def apply_rule_suggestions(seed_dir, suggestions, chars):
     rules_path = os.path.join(seed_dir, "pronoun_rules.csv")
     review_path = os.path.join(seed_dir, "pronoun_rules_review.csv")
@@ -386,9 +411,9 @@ def apply_rule_suggestions(seed_dir, suggestions, chars):
     for r in suggestions:
         row = {k: r.get(k, "") for k in PRONOUN_RULE_FIELDS}
         bad = []
-        if row["speaker"] not in valid_names:
+        if not _is_valid_char_or_group(row["speaker"], valid_names):
             bad.append(f"speaker '{row['speaker']}' chưa có trong characters.csv")
-        if row["listener"] and row["listener"] not in valid_names:
+        if row["listener"] and not _is_valid_char_or_group(row["listener"], valid_names):
             bad.append(f"listener '{row['listener']}' chưa có trong characters.csv")
         if bad:
             rev = dict(row, reason="; ".join(bad))
@@ -445,16 +470,44 @@ def format_report(suggestions, no_pronoun, existing_gaps, self_listeners):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--xlsx", action="append", required=True, help="file Excel gán nhãn (có thể lặp nhiều lần)")
+    ap.add_argument("--xlsx", action="append", help="file Excel gán nhãn (có thể lặp nhiều lần; có thể lược bỏ khi chạy --apply từ bản xem trước)")
     ap.add_argument("--seed", required=True, help="thư mục chứa characters.csv, pronoun_rules.csv")
     ap.add_argument("--chapters", help="chỉ quét các chương này, vd 3-4")
     ap.add_argument("--include-unconfirmed", action="store_true", help="quét cả dòng chưa confirmed=Y")
     ap.add_argument("--model", default="gemini-3.1-flash-lite")
     ap.add_argument("--offline", action="store_true", help="chỉ dùng Python, không gọi Gemini")
     ap.add_argument("--cache-dir", help="thư mục lưu cache JSON Gemini")
-    ap.add_argument("--apply", action="store_true", help="nối rule gợi ý vào pronoun_rules.csv (cột confirmed để trống)")
+    ap.add_argument("--no-cache", action="store_true", help="bắt buộc tính/gọi lại API thay vì lấy dữ liệu lần xem trước")
+    ap.add_argument("--apply", action="store_true", help="nối rule gợi ý từ lần xem trước (hoặc chạy mới) vào pronoun_rules.csv")
     ap.add_argument("--out", help="tuỳ chọn: ghi báo cáo chi tiết ra file .md")
     a = ap.parse_args()
+
+    seed_cache_dir = os.path.join(a.seed, "llm_cache")
+    os.makedirs(seed_cache_dir, exist_ok=True)
+    last_preview_path = os.path.join(seed_cache_dir, "last_pronoun_suggestions.json")
+
+    # Nếu chạy --apply và đã có dữ liệu xem trước ở lần chạy ngay trước -> lấy luôn, không gọi API lần 2
+    if a.apply and not a.no_cache and os.path.exists(last_preview_path):
+        saved = json.load(open(last_preview_path, encoding="utf-8"))
+        # Kiểm tra nếu người dùng có truyền --xlsx/--chapters/--offline thì phải khớp hoặc người dùng chỉ truyền --apply nhanh
+        same_ctx = True
+        if a.chapters and saved.get("chapters") and str(a.chapters) != str(saved.get("chapters")):
+            same_ctx = False
+        if a.offline and not str(saved.get("mode_tag", "")).startswith("offline"):
+            same_ctx = False
+        if same_ctx and saved.get("suggestions"):
+            chars = read_csv(os.path.join(a.seed, "characters.csv"))
+            suggestions = saved["suggestions"]
+            print(f"[Lấy lại {len(suggestions)} rule từ lần xem trước ({saved.get('mode_tag', 'cache')}) — không gọi lại API]")
+            added, rev_cnt, dup_cnt, rules_path, review_path = apply_rule_suggestions(a.seed, suggestions, chars)
+            print(f"[--apply] Đã nối {added} rule mới vào {rules_path} (confirmed ĐỂ TRỐNG để bạn kiểm và gõ Y; "
+                  f"bỏ qua trùng={dup_cnt}).")
+            if rev_cnt:
+                print(f"[--apply] Có {rev_cnt} rule tên lạ được tách sang {review_path}.")
+            return
+
+    if not a.xlsx:
+        ap.error("Cần truyền --xlsx (trừ khi chạy --apply ngay sau khi đã xem trước).")
 
     chars, rules, existing_gaps, self_listeners, missing_groups = collect_rule_gaps(
         a.xlsx, a.seed, chapters=a.chapters, include_unconfirmed=a.include_unconfirmed
@@ -469,6 +522,15 @@ def main():
             missing_groups, chars, rules, a.model, cache_dir
         )
         mode_tag = f"Gemini ({a.model}, {'cache' if from_cache else 'API'})"
+
+    # Lưu kết quả xem trước để lệnh --apply kế tiếp dùng lại ngay không cần gọi API lần 2
+    with open(last_preview_path, "w", encoding="utf-8") as f:
+        json.dump({
+            "chapters": a.chapters,
+            "mode_tag": mode_tag,
+            "suggestions": suggestions,
+            "no_pronoun": no_pronoun,
+        }, f, ensure_ascii=False, indent=2)
 
     report = format_report(suggestions, no_pronoun, existing_gaps, self_listeners)
     print(f"[Chế độ: {mode_tag}]\n")
@@ -486,7 +548,7 @@ def main():
         if rev_cnt:
             print(f"[--apply] Có {rev_cnt} rule tên lạ được tách sang {review_path}.")
     elif suggestions:
-        print("\n[CHƯA GHI FILE] Thêm --apply nếu muốn nối các rule trên vào pronoun_rules.csv (cột confirmed sẽ để trống để bạn duyệt).")
+        print("\n[CHƯA GHI FILE] Thêm --apply nếu muốn nối các rule trên vào pronoun_rules.csv (sẽ lấy sẵn kết quả trên, không gọi lại API).")
 
 
 if __name__ == "__main__":
