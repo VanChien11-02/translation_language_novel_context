@@ -38,6 +38,10 @@ import warnings
 from collections import defaultdict
 from pathlib import Path
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
 from stage1 import parse_chapters
 from steps.step1_read_excel import MODES, STATES, read_rows
 from steps.step4_seed_lookup import read_csv
@@ -281,7 +285,7 @@ def load_gemini(timeout_ms=45000):
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise SystemExit(f"Thiếu GEMINI_API_KEY trong {env_path} hoặc biến môi trường.")
-    return genai.Client(api_key=api_key, http_options={"timeout": timeout_ms}), types
+    return genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=timeout_ms)), types
 
 
 def call_cached_gemini(client, types_mod, model, prompt, cache_dir, meta_tag, retries=3, delay=0.0):
@@ -296,7 +300,7 @@ def call_cached_gemini(client, types_mod, model, prompt, cache_dir, meta_tag, re
     if delay > 0:
         time.sleep(delay)
 
-    for attempt in range(1, retries + 1):
+    for attempt in range(1, max(1, retries) + 1):
         try:
             resp = client.models.generate_content(
                 model=model,
@@ -312,11 +316,12 @@ def call_cached_gemini(client, types_mod, model, prompt, cache_dir, meta_tag, re
                 f.write(resp.text)
             return parsed, False
         except Exception as e:
-            if attempt == retries:
+            if attempt >= retries:
                 raise
             wait = min(30, 3 * attempt)
             print(f"   lỗi API ({type(e).__name__}: {str(e)[:80]}), thử lại sau {wait}s...")
             time.sleep(wait)
+    raise RuntimeError("Gọi Gemini thất bại")
 
 
 # ---------------------------------------------------------------- Đối chiếu 2 lượt & tô màu theo hệ quả đại từ
@@ -442,6 +447,7 @@ def evaluate_dual_pass(r, p1, p2, rules, valid_names, focus_states, alias_map=No
 # ---------------------------------------------------------------- Ghi Excel an toàn & gộp cột duyệt
 def _ensure_header_cols(ws, cols):
     from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
 
     header = [str(c.value).strip() if c.value is not None else "" for c in ws[1]]
     col_idx = {h: i + 1 for i, h in enumerate(header) if h}
@@ -455,7 +461,7 @@ def _ensure_header_cols(ws, cols):
             cell.font = Font(name="Arial", bold=True, color="FFFFFF")
             cell.fill = PatternFill("solid", fgColor="3C3489")
             cell.alignment = Alignment(horizontal="center", vertical="center")
-            ws.column_dimensions[cell.column_letter].width = 24 if col in ("llm_reason", "qa_flag") else 14
+            ws.column_dimensions[get_column_letter(c)].width = 24 if col in ("llm_reason", "qa_flag") else 14
             added.append(col)
     return col_idx, added
 
@@ -817,8 +823,8 @@ def main():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         rows = read_rows(a.xlsx)
-    if a.chapters:
-        wanted = parse_chapters(a.chapters)
+    wanted = parse_chapters(a.chapters) if a.chapters else None
+    if wanted is not None:
         rows = [r for r in rows if int(r["chapter"]) in wanted]
     if not rows:
         raise SystemExit("Không có dòng nào để xử lý.")
@@ -891,7 +897,7 @@ def main():
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
             gold_rows = read_rows(a.eval_gold)
-        if a.chapters:
+        if wanted is not None:
             gold_rows = [r for r in gold_rows if int(r["chapter"]) in wanted]
         eval_against_gold(gold_rows, updates_by_key)
         return

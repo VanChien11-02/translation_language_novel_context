@@ -19,6 +19,8 @@ import sys
 from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 CONFIG_PATH = os.path.join(HERE, "stage1_config.json")
 DEFAULTS = dict(xlsx=None, seed_dir=None, out_dir=None, val="2:78-", scope="chapter", styles="both", tokenizer=None,
                 chapters=None)

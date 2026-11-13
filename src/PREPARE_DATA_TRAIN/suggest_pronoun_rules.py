@@ -29,6 +29,10 @@ import time
 import warnings
 from collections import Counter, defaultdict
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
 from auto_label import load_gemini
 from extract_seed import append_csv
 from stage1 import parse_chapters

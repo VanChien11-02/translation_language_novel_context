@@ -1,0 +1,8 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+  "python.analysis.extraPaths": [
+    "src/PREPARE_DATA_TRAIN",
+    "src/PREPARE_DATA_TRAIN/steps",
+    "src/FINE-TUNE_MODEL"
+  ]
+}

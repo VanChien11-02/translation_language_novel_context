@@ -20,6 +20,10 @@ Chạy:
 import argparse, csv, math, os, re, sys
 from collections import defaultdict
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
 from check_chapter_files import CH_SRC, CH_TGT, JUNK, SEP, read_paras as _read_paras_with_stats
 from steps.step1_read_excel import MODES, STATES
 from steps.step3_import_db import BOOK_KEY
@@ -170,9 +174,9 @@ def align(src, tgt):
     """DP: 1:1, 1:2, 2:1, bỏ nguồn, bỏ đích. Trả về list (src_idx[], tgt_idx[], score)."""
     n, m = len(src), len(tgt)
     NEG = -1e9
-    dp = [[NEG] * (m + 1) for _ in range(n + 1)]
-    bp = [[None] * (m + 1) for _ in range(n + 1)]
-    dp[0][0] = 0
+    dp: list[list[float]] = [[NEG] * (m + 1) for _ in range(n + 1)]
+    bp: list[list[tuple[int, int] | None]] = [[None] * (m + 1) for _ in range(n + 1)]
+    dp[0][0] = 0.0
     for i in range(n + 1):
         for j in range(m + 1):
             cur = dp[i][j]
@@ -193,7 +197,10 @@ def align(src, tgt):
                 upd(i, j + 1, cur + GAP, (0, 1))
     out, i, j = [], n, m
     while i > 0 or j > 0:
-        di, dj = bp[i][j]
+        step = bp[i][j]
+        if step is None:
+            break
+        di, dj = step
         pi, pj = i - di, j - dj
         sc = None
         if di and dj:
@@ -320,6 +327,7 @@ def write_xlsx(rows, path):
     F = "Arial"
     wb = Workbook()
     ws = wb.active
+    assert ws is not None
     ws.title = "Annotate"
     lst = wb.create_sheet("Lists")
     guide = wb.create_sheet("Hướng dẫn", 0)

@@ -28,6 +28,10 @@ import time
 from collections import Counter
 from pathlib import Path
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
 from check_chapter_files import CH_SRC, CH_TGT, LOOKS_SRC, LOOKS_TGT, read_paras, split
 from steps.step4_seed_lookup import read_csv
 
@@ -161,11 +165,12 @@ def call_gemini(client_holder, model, prompt, cache_dir=None, ch_num=None, use_c
                     f.write(resp.text)
             return parsed, False
         except Exception as e:
-            if attempt == retries:
+            if attempt >= retries:
                 raise
             wait = 2 ** attempt
             print(f"   lỗi gọi API ({type(e).__name__}: {str(e)[:80]}), thử lại sau {wait}s...")
             time.sleep(wait)
+    raise RuntimeError("Gọi Gemini thất bại")
 
 
 # ---------------------------------------------------------------- Hậu kiểm & ghi CSV
