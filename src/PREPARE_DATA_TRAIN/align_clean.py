@@ -17,22 +17,19 @@ Chạy:
     align_report.md         đoạn không ghép được, ghép độ tin cậy thấp, cảnh báo cần sửa tay
     annotation_sheet.xlsx   bảng gán nhãn Stage 1.5 (có dropdown, ô đoán tô vàng)
 """
-import argparse, csv, math, os, re, sys, unicodedata
+import argparse, csv, math, os, re, sys
 from collections import defaultdict
 
-_STEPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steps")
-if _STEPS_DIR not in sys.path:
-    sys.path.insert(0, _STEPS_DIR)
-
-from step1_read_excel import MODES, STATES
-from step3_import_db import BOOK_KEY
+from check_chapter_files import CH_SRC, CH_TGT, JUNK, SEP, read_paras as _read_paras_with_stats
+from steps.step1_read_excel import MODES, STATES
+from steps.step3_import_db import BOOK_KEY
 
 KNOWN_CHARS = []
 GROUPS = []
 
 def load_chars_from_db(book_key=BOOK_KEY):
-    from step2_check_db import get_conn
-    from step3_import_db import get_book_id
+    from steps.step2_check_db import get_conn
+    from steps.step3_import_db import get_book_id
 
     conn = get_conn()
     try:
@@ -53,9 +50,6 @@ def load_chars_from_db(book_key=BOOK_KEY):
     finally:
         conn.close()
 
-# Bản dịch: bỏ mọi đoạn trước đoạn bắt đầu bằng chuỗi này (tiêu đề + độc thoại mở đầu + * * *)
-TARGET_START_AT = "Bên trong một chiếc taxi"
-
 # Sửa tự động trên bản dịch (đã chốt trong chot_db.md)
 AUTO_FIXES = [
     (re.compile(r"Shcale"), "Schale"),
@@ -64,26 +58,14 @@ AUTO_FIXES = [
 ]
 # Cảnh báo: không tự sửa vì phụ thuộc ngữ cảnh -> đưa vào báo cáo
 FLAG_PATTERNS = [
-    (re.compile(r"(?<!\w)hai người(?!\w)"), "hai người -> 'hai em' nếu Sensei nói với Arona/Plana"),
     (re.compile(r"(?<!đàn )(?<!\w)ông(?!\w)"), "'ông' -> 'anh' nếu nói về Sensei"),
     (re.compile(r"(?<!\w)bạn(?!\w)"), "'bạn' -> xem lại (Plana/Arona nói với Sensei dùng 'thầy')"),
 ]
 
-CH_SRC = re.compile(r"^[#\s]*Chapter\s+(\d+)\s*[:.\-]\s*(.*?)[#\s]*$", re.I)
-CH_TGT = re.compile(r"^[#\s]*Chương\s+(\d+)\s*[:.\-]\s*(.*?)[#\s]*$", re.I)
-SEP = re.compile(r"^(\*\s*){3}$|^[-_=]{3,}$")
-JUNK = re.compile(r"^[+\-_=~\s]*$")
-
-
 # ----------------------------------------------------------------- ĐỌC FILE
 def read_paras(path):
-    t = unicodedata.normalize("NFC", open(path, encoding="utf-8-sig").read()).replace("\r", "")
-    out = []
-    for p in re.split(r"\n\s*\n", t):
-        p = " ".join(x.strip() for x in p.strip().split("\n")).strip()
-        if p:
-            out.append(p)
-    return out
+    """Đọc file .txt và tách thành danh sách đoạn văn (đã chuẩn hóa NFC)."""
+    return _read_paras_with_stats(path)[0]
 
 
 def norm_src(p):
@@ -421,130 +403,85 @@ def write_xlsx(rows, path):
     wb.save(path)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--source", required=True)
-    ap.add_argument("--target", help="bỏ trống nếu là chương mới chưa có bản dịch")
-    ap.add_argument("--chars-csv", help="seed/characters.csv: nạp danh sách nhân vật cho dropdown + đoán nhãn")
-    ap.add_argument("--out", default="out")
-    ap.add_argument("--no-db", action="store_true", help="không đọc danh sách nhân vật từ SQL Server")
-    a = ap.parse_args()
-    os.makedirs(a.out, exist_ok=True)
-
-    # Lấy danh sách nhân vật từ DB + chars_csv
+def _load_known_chars(chars_csv, no_db):
+    """Nạp danh sách nhân vật/nhóm từ SQL Server và/hoặc characters.csv."""
     persons, groups = [], []
-    if not a.no_db:
+    if not no_db:
         try:
             persons, groups = load_chars_from_db(BOOK_KEY)
         except Exception as e:  # DB tắt / chưa cài pyodbc: vẫn chạy được bằng characters.csv
             print(f"CẢNH BÁO: không đọc được nhân vật từ SQL Server ({type(e).__name__}: {str(e)[:120]}). "
                   f"Sẽ chỉ dùng --chars-csv (thêm --no-db để tắt cảnh báo này).", file=sys.stderr)
-    if a.chars_csv:
-        with open(a.chars_csv, encoding="utf-8-sig", newline="") as f:
-            rows_c = list(csv.DictReader(f))
-        for r in rows_c:
-            name = (r.get("name") or "").strip()
-            kind = (r.get("kind") or "person").strip()
-            if not name:
-                continue
-            if kind == "person" and name not in persons:
-                persons.append(name)
-            elif kind == "group" and name not in groups:
-                groups.append(name)
+    if chars_csv:
+        with open(chars_csv, encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f):
+                name = (r.get("name") or "").strip()
+                kind = (r.get("kind") or "person").strip()
+                if not name:
+                    continue
+                if kind == "person" and name not in persons:
+                    persons.append(name)
+                elif kind == "group" and name not in groups:
+                    groups.append(name)
     KNOWN_CHARS[:] = persons
     GROUPS[:] = groups
     if not KNOWN_CHARS:
         print("CẢNH BÁO: danh sách nhân vật trống nên không đoán được speaker/listener. "
               "Hãy truyền --chars-csv seed/characters.csv hoặc bật kết nối SQL Server.", file=sys.stderr)
 
-    src_ch, src_ign = split_chapters([norm_src(p) for p in read_paras(a.source)], CH_SRC)
-    if not src_ch:
-        raise SystemExit("Không tìm thấy tiêu đề 'Chapter ...' nào trong --source (kiểm tra lại đúng file EN chưa).")
-    tgt_ch, tgt_ign = (split_chapters(read_paras(a.target), CH_TGT) if a.target else (None, []))
 
-    # bỏ phần mở đầu của bản dịch (chương đầu)
-    dropped = []
-    if tgt_ch:
-        first = min(tgt_ch)
-        items = tgt_ch[first]["paras"]
-        idx = next((k for k, (t, _) in enumerate(items) if t.startswith(TARGET_START_AT)), None)
-        if idx is None:
-            print(f"CẢNH BÁO: không thấy đoạn bắt đầu '{TARGET_START_AT}' trong chương {first}", file=sys.stderr)
-        else:
-            dropped = [t for t, _ in items[:idx]]
-            tgt_ch[first]["paras"] = [(items[idx][0], False)] + items[idx + 1:]
+def _align_chapter(ch, sp, tp_raw, stats, report):
+    """Ghép các đoạn EN và VI của một chương, trả về danh sách row và cập nhật stats/report."""
+    if tp_raw is None:               # chương mới: chỉ có bản gốc
+        stats["no_target"] += len(sp)
+        return [dict(chapter=ch, para=i, source_en=txt, target_vi="", conf="none",
+                     flags=["no_target"], scene_break=brk, score=None)
+                for i, (txt, brk) in enumerate(sp, start=1)]
 
-    rows, report = [], []
-    stats = defaultdict(int)
-    for ch in sorted(src_ch):
-        sp = src_ch[ch]["paras"]
-        if tgt_ch is None:           # chương mới: chỉ có bản gốc
-            for i, (txt, brk) in enumerate(sp, start=1):
-                rows.append(dict(chapter=ch, para=i, source_en=txt, target_vi="", conf="none",
-                                 flags=["no_target"], scene_break=brk, score=None))
-                stats["no_target"] += 1
+    tgt_clean, tgt_flags, tgt_brk = [], [], []
+    for t, brk in tp_raw:
+        c, f = clean_target(t)
+        tgt_clean.append(c); tgt_flags.append(f); tgt_brk.append(brk)
+    src_txt = [p for p, _ in sp]
+    ch_rows = []
+    for si, ti, sc in align(src_txt, tgt_clean):
+        conf = conf_of(sc)
+        if si and not ti:
+            for i in si:
+                ch_rows.append(dict(chapter=ch, para=i + 1, source_en=src_txt[i], target_vi="",
+                                    conf="none", flags=["target_missing"], scene_break=sp[i][1], score=None))
+                stats["target_missing"] += 1
             continue
-        if ch not in tgt_ch:
-            report.append(f"- Chương {ch}: không có trong bản dịch.")
+        if ti and not si:
+            for j in ti:
+                report.append(f"- Ch.{ch}: đoạn dịch #{j+1} không có nguồn: “{tgt_clean[j][:90]}”")
+                stats["source_missing"] += 1
             continue
-        tp_raw = tgt_ch[ch]["paras"]
-        tgt_clean, tgt_flags, tgt_brk = [], [], []
-        for t, brk in tp_raw:
-            c, f = clean_target(t)
-            tgt_clean.append(c); tgt_flags.append(f); tgt_brk.append(brk)
-        src_txt = [p for p, _ in sp]
-        pairs = align(src_txt, tgt_clean)
-        ch_rows = []
-        for si, ti, sc in pairs:
-            conf = conf_of(sc)
-            if si and not ti:
-                for i in si:
-                    ch_rows.append(dict(chapter=ch, para=i + 1, source_en=src_txt[i], target_vi="",
-                                        conf="none", flags=["target_missing"], scene_break=sp[i][1], score=None))
-                    stats["target_missing"] += 1
-                continue
-            if ti and not si:
-                for j in ti:
-                    report.append(f"- Ch.{ch}: đoạn dịch #{j+1} không có nguồn: “{tgt_clean[j][:90]}”")
-                    stats["source_missing"] += 1
-                continue
-            tvi = " ".join(tgt_clean[j] for j in ti)
-            fl = sorted({x for j in ti for x in tgt_flags[j]})
-            if len(si) == 2:
-                fl.append("merge_2src_1tgt"); stats["merge_2_1"] += 1
-            if len(ti) == 2:
-                fl.append("merge_1src_2tgt"); stats["merge_1_2"] += 1
-            brk = any(tgt_brk[j] for j in ti) or any(sp[i][1] for i in si)
-            for n_, i in enumerate(si):
-                ch_rows.append(dict(chapter=ch, para=i + 1, source_en=src_txt[i],
-                                    target_vi=tvi if n_ == 0 else "(gộp với đoạn trên)",
-                                    conf=conf, flags=list(fl), scene_break=(brk if n_ == 0 else False), score=sc))
-            stats[conf] += 1
-        rows.extend(ch_rows)
+        tvi = " ".join(tgt_clean[j] for j in ti)
+        fl = sorted({x for j in ti for x in tgt_flags[j]})
+        if len(si) == 2:
+            fl.append("merge_2src_1tgt"); stats["merge_2_1"] += 1
+        if len(ti) == 2:
+            fl.append("merge_1src_2tgt"); stats["merge_1_2"] += 1
+        brk = any(tgt_brk[j] for j in ti) or any(sp[i][1] for i in si)
+        for n_, i in enumerate(si):
+            ch_rows.append(dict(chapter=ch, para=i + 1, source_en=src_txt[i],
+                                target_vi=tvi if n_ == 0 else "(gộp với đoạn trên)",
+                                conf=conf, flags=list(fl), scene_break=(brk if n_ == 0 else False), score=sc))
+        stats[conf] += 1
+    return ch_rows
 
-    rows = [r for r in rows]
-    # đoán nhãn theo từng chương
-    for ch in sorted({r["chapter"] for r in rows}):
-        guess_labels([r for r in rows if r["chapter"] == ch])
 
-    # CSV
-    csv_path = os.path.join(a.out, "aligned_pairs.csv")
-    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f)
-        w.writerow(["book_key", "chapter", "para", "source_en", "target_vi", "conf", "flags", "scene_break"])
-        for r in rows:
-            w.writerow([BOOK_KEY, r["chapter"], r["para"], r["source_en"], r["target_vi"], r["conf"],
-                        "; ".join(r["flags"]), "Y" if r["scene_break"] else ""])
-    write_xlsx(rows, os.path.join(a.out, "annotation_sheet.xlsx"))
-
-    # Báo cáo
-    with open(os.path.join(a.out, "align_report.md"), "w", encoding="utf-8") as f:
+def _write_report(out_dir, src_ch, tgt_ch, tgt_ign, rows, stats, report):
+    """Xuất báo cáo align_report.md và in phần đầu ra màn hình."""
+    report_path = os.path.join(out_dir, "align_report.md")
+    with open(report_path, "w", encoding="utf-8") as f:
         f.write("# Báo cáo Align & Clean\n\n")
         f.write(f"- Đoạn nguồn: {sum(len(c['paras']) for c in src_ch.values())} "
                 f"({', '.join(f'ch.{k}: {len(v['paras'])}' for k, v in sorted(src_ch.items()))})\n")
         if tgt_ch:
-            f.write(f"- Đoạn dịch sau khi bỏ phần mở đầu: {sum(len(c['paras']) for c in tgt_ch.values())}\n")
-            f.write(f"- Bỏ khỏi bản dịch: {len(tgt_ign)} đoạn trước 'Chương 1' + {len(dropped)} đoạn đầu chương 1\n")
+            f.write(f"- Đoạn dịch: {sum(len(c['paras']) for c in tgt_ch.values())}\n")
+            f.write(f"- Bỏ khỏi bản dịch: {len(tgt_ign)} đoạn trước 'Chương 1'\n")
         else:
             f.write(f"- Chế độ chỉ có bản gốc: {stats['no_target']} đoạn, chưa có bản dịch\n")
         f.write(f"- Độ tin cậy ghép: high={stats['high']}, mid={stats['mid']}, low={stats['low']}, "
@@ -555,7 +492,22 @@ def main():
         f.write("## Đoạn gốc không có bản dịch\n\n")
         miss = [r for r in rows if "target_missing" in r["flags"]]
         f.write("\n".join(f"- Ch.{r['chapter']} đoạn {r['para']}: “{r['source_en'][:90]}”" for r in miss) or "(không có)")
-        f.write("\n\n## Ghép độ tin cậy thấp (cần xem lại)\n\n")
+        f.write("\n\n## Các đoạn bị gộp (cần kiểm tra để tách 1-1 trên Excel)\n\n")
+        merged_rows = [
+            r for r in rows
+            if any(x in ("merge_2src_1tgt", "merge_1src_2tgt") for x in r["flags"])
+            or str(r.get("target_vi") or "").startswith("(gộp")
+        ]
+        for r in merged_rows:
+            mfl = [x for x in r["flags"] if x.startswith("merge_")]
+            f.write(
+                f"- Ch.{r['chapter']} đoạn {r['para']} ({', '.join(mfl) or 'gộp'})\n"
+                f"  - EN: {r['source_en'][:120]}\n"
+                f"  - VI: {r['target_vi'][:120]}\n"
+            )
+        if not merged_rows:
+            f.write("(không có)\n")
+        f.write("\n## Ghép độ tin cậy thấp (cần xem lại)\n\n")
         low = [r for r in rows if r["conf"] == "low"]
         for r in low:
             f.write(f"- Ch.{r['chapter']} đoạn {r['para']}\n  - EN: {r['source_en'][:110]}\n  - VI: {r['target_vi'][:110]}\n")
@@ -568,7 +520,44 @@ def main():
             f.write(f"- Ch.{r['chapter']} đoạn {r['para']}: {'; '.join(fl)}\n  - VI: {r['target_vi'][:140]}\n")
         if not warn:
             f.write("(không có)\n")
-    print(open(os.path.join(a.out, "align_report.md"), encoding="utf-8").read()[:3000])
+    print(open(report_path, encoding="utf-8").read()[:3000])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--source", required=True)
+    ap.add_argument("--target", help="bỏ trống nếu là chương mới chưa có bản dịch")
+    ap.add_argument("--chars-csv", help="seed/characters.csv: nạp danh sách nhân vật cho dropdown + đoán nhãn")
+    ap.add_argument("--out", default="out")
+    ap.add_argument("--no-db", action="store_true", help="không đọc danh sách nhân vật từ SQL Server")
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    _load_known_chars(a.chars_csv, a.no_db)
+
+    src_ch, _ = split_chapters([norm_src(p) for p in read_paras(a.source)], CH_SRC)
+    if not src_ch:
+        raise SystemExit("Không tìm thấy tiêu đề 'Chapter ...' nào trong --source (kiểm tra lại đúng file EN chưa).")
+    tgt_ch, tgt_ign = (split_chapters(read_paras(a.target), CH_TGT) if a.target else (None, []))
+
+    rows, report, stats = [], [], defaultdict(int)
+    for ch in sorted(src_ch):
+        sp = src_ch[ch]["paras"]
+        if tgt_ch is not None and ch not in tgt_ch:
+            report.append(f"- Chương {ch}: không có trong bản dịch.")
+            continue
+        rows.extend(_align_chapter(ch, sp, tgt_ch[ch]["paras"] if tgt_ch is not None else None, stats, report))
+
+    for ch in sorted({r["chapter"] for r in rows}):
+        guess_labels([r for r in rows if r["chapter"] == ch])
+
+    with open(os.path.join(a.out, "aligned_pairs.csv"), "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["book_key", "chapter", "para", "source_en", "target_vi", "conf", "flags", "scene_break"])
+        for r in rows:
+            w.writerow([BOOK_KEY, r["chapter"], r["para"], r["source_en"], r["target_vi"], r["conf"],
+                        "; ".join(r["flags"]), "Y" if r["scene_break"] else ""])
+    write_xlsx(rows, os.path.join(a.out, "annotation_sheet.xlsx"))
+    _write_report(a.out, src_ch, tgt_ch, tgt_ign, rows, stats, report)
 
 
 if __name__ == "__main__":

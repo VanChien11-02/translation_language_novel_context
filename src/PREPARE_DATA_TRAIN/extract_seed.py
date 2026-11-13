@@ -19,6 +19,7 @@ Các mục còn lại KHÔNG bị bỏ: chúng được ghi vào characters_revi
 """
 import argparse
 import csv
+import hashlib
 import os
 import re
 import shutil
@@ -27,12 +28,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-_STEPS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steps")
-if _STEPS_DIR not in sys.path:
-    sys.path.insert(0, _STEPS_DIR)
-
 from check_chapter_files import CH_SRC, CH_TGT, LOOKS_SRC, LOOKS_TGT, read_paras, split
-from step4_seed_lookup import read_csv
+from steps.step4_seed_lookup import read_csv
 
 STOP = {
     "i", "the", "a", "an", "and", "but", "or", "so", "yet", "for", "nor", "if",
@@ -48,7 +45,7 @@ STOP = {
 ORG_HINT = {"team", "squad", "pmc", "market", "academy", "school", "council", "club", "union", "company",
             "corp", "gang", "force", "office", "district", "city", "tower", "building", "society",
             "committee", "department", "branch"}
-CHAR_COLS = ["name", "kind", "gender", "display_vi", "third_person", "speech_style", "description"]
+CHAR_COLS = ["name", "kind", "gender", "display_vi", "third_person", "speech_style", "aliases", "description"]
 GLOSS_COLS = ["source", "target", "type", "do_not_translate", "variants", "note"]
 
 
@@ -69,6 +66,7 @@ def models():
             display_vi: str = ""
             third_person: str = ""
             speech_style: str = ""
+            aliases: str = ""
             description: str = ""
 
         class NewGlossary(BaseModel):
@@ -95,10 +93,12 @@ def build_prompt(ch_num, en_paras, vi_paras, known_chars, known_glossary, with_g
         vi_block = "\n\n[TRÍCH ĐOẠN BẢN DỊCH TIẾNG VIỆT TƯƠNG ỨNG]\n" + "\n".join(vi_paras)
 
     gloss_rule = (
-        "- Trích thêm vào `glossary` các địa danh, tổ chức, biệt đội, thuật ngữ đặc thù, "
-        "tiếng động (sfx) MỚI chưa có trong danh sách đã biết.\n"
+        "2. `glossary`:\n"
+        "   - Trích thêm các địa danh, tổ chức, biệt đội, thuật ngữ đặc thù, tiếng động (sfx) MỚI chưa có trong danh sách đã biết.\n"
+        "   - `target` BẮT BUỘC là từ/cụm từ dịch trực tiếp xuất hiện trong bản VI (vd `BÙM!`, `BÍPÍPÍP!!!`, `Vạn Sự Ốc 68`), "
+        "TUYỆT ĐỐI KHÔNG ghi câu giải thích mô tả (như `Tiếng nổ lớn`, `Tiếng súng liên thanh`) vào `target`; mọi giải thích ghi bằng tiếng Việt vào `note`.\n"
         if with_glossary
-        else "- Để `glossary` là danh sách rỗng [].\n"
+        else "2. `glossary`: Để danh sách rỗng [].\n"
     )
 
     return f"""Bạn đang phân tích các trích đoạn đã lọc của Chương {ch_num} (tiểu thuyết Blue Archive, bản gốc EN).
@@ -114,20 +114,36 @@ QUY TẮC QUAN TRỌNG:
 1. `characters`:
    - `kind = "person"`: chỉ gồm nhân vật có tên riêng (vd: Wakamo, Chinatsu) hoặc nhân vật ẩn danh CÓ LỜI THOẠI quan trọng chưa có tên (vd đặt tên gợi ý ngắn bằng tiếng Anh như `Prefect Team Head` và giải thích rõ trong `description`).
    - KHÔNG đưa địa danh, trường học, tổ chức, phe phái (vd Gehenna, Trinity, Kaiser PMC, Prefect Team, Arius Squad, Black Market) vào `characters`.
+   - KHÔNG đưa phần tên/họ nói lắp dở dang (vd `Rikuha` khi nhân vật định giới thiệu `Rikuhachima Aru`) thành nhân vật riêng.
    - `kind = "group"`: khi có từ 2 nhân vật cùng nói hoặc bị gọi chung cùng lúc (vd: `Saori, Wakamo`). Tên nhóm BẮT BUỘC ngăn cách bằng dấu phẩy + khoảng trắng (`, `).
    - `name` dùng tên gọi chính ngắn gọn nhất trong truyện (vd `Wakamo`, không ghi họ tên dài nếu truyện chỉ gọi tên).
    - `third_person`: nếu bản VI gọi rõ đại từ ngôi 3 (vd `cô / cô ấy`), điền vào; chưa chắc thì để trống `""`.
+   - `description` và `speech_style` viết bằng tiếng Việt (nếu chưa rõ `speech_style` thì để trống `""`, không ghi `"unknown"`).
 {gloss_rule}
 [TRÍCH ĐOẠN BẢN GỐC TIẾNG ANH - CHƯƠNG {ch_num}]
 {en_text}{vi_block}
 """
 
 
-def call_gemini(client, model, prompt, retries=3):
-    """Gọi Gemini, tự thử lại (chờ 2s, 4s...) khi lỗi mạng / quá tải."""
-    from google.genai import types
-
+def call_gemini(client_holder, model, prompt, cache_dir=None, ch_num=None, use_cache=True, retries=3):
+    """Gọi Gemini có lưu cache trên đĩa để lần chạy --apply kế tiếp dùng lại ngay, không gọi API lần 2."""
     M = models()
+    cpath = None
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
+        h = hashlib.sha256(f"{model}|{prompt}".encode("utf-8")).hexdigest()[:20]
+        tag = f"ch{ch_num}_" if ch_num is not None else ""
+        cpath = os.path.join(cache_dir, f"extract_{tag}{h}.json")
+        if use_cache and os.path.exists(cpath):
+            raw = open(cpath, encoding="utf-8").read()
+            return M["ChapterExtract"].model_validate_json(raw), True
+
+    from auto_label import load_gemini
+
+    if client_holder.get("client") is None:
+        client_holder["client"], client_holder["types"] = load_gemini()
+    client, types = client_holder["client"], client_holder["types"]
+
     for attempt in range(1, retries + 1):
         try:
             resp = client.models.generate_content(
@@ -139,7 +155,11 @@ def call_gemini(client, model, prompt, retries=3):
                     response_schema=M["ChapterExtract"],
                 ),
             )
-            return M["ChapterExtract"].model_validate_json(resp.text)
+            parsed = M["ChapterExtract"].model_validate_json(resp.text)
+            if cpath:
+                with open(cpath, "w", encoding="utf-8") as f:
+                    f.write(resp.text)
+            return parsed, False
         except Exception as e:
             if attempt == retries:
                 raise
@@ -235,20 +255,6 @@ def find_new_candidates(en_ch, known_names, include_short_sfx=False, ctx_n=2):
     return counts, first_ctx, all_ctx
 
 
-def load_gemini_client():
-    from dotenv import load_dotenv
-    from google import genai
-
-    env_path = Path(__file__).resolve().parents[2] / ".env"
-    if env_path.exists():
-        load_dotenv(env_path)
-    load_dotenv()  # bổ sung nếu có .env ở thư mục hiện hành
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise SystemExit(f"Thiếu GEMINI_API_KEY trong {env_path} hoặc biến môi trường.")
-    return genai.Client(api_key=api_key)
-
-
 def split_variants(v):
     return [x.strip() for x in re.split(r"[|;]", v or "") if x.strip()]
 
@@ -266,7 +272,9 @@ def classify_chars(found, old_chars):
             else:
                 review.append((c, "tên không xuất hiện nguyên văn trong bản gốc (có thể là tên gợi ý cho nhân vật ẩn danh)"))
             continue
-        members = [x.strip() for x in c["name"].split(",") if x.strip()]
+        members = sorted({x.strip() for x in c["name"].split(",") if x.strip()}, key=lambda s: s.lower())
+        if len(members) >= 2:
+            c["name"] = ", ".join(members)
         unknown = [m for m in members if m.lower() not in persons]
         key = frozenset(m.lower() for m in members)
         if len(members) < 2:
@@ -291,6 +299,7 @@ def main():
     ap.add_argument("--with-glossary", action="store_true")
     ap.add_argument("--offline", action="store_true", help="chỉ lọc ứng viên bằng Python, không gọi Gemini")
     ap.add_argument("--apply", action="store_true", help="ghi nối vào CSV (mặc định chỉ xem trước)")
+    ap.add_argument("--no-cache", action="store_true", help="bắt buộc gọi lại Gemini API thay vì dùng cache lần chạy trước")
     ap.add_argument("--ctx-per-candidate", type=int, default=2, help="số đoạn ví dụ gửi cho mỗi ứng viên (mặc định 2)")
     a = ap.parse_args()
 
@@ -300,6 +309,8 @@ def main():
     old_gloss = read_csv(gloss_path) if os.path.exists(gloss_path) else []
 
     seen_chars = {r["name"].strip().lower() for r in old_chars}
+    for r in old_chars:                                    # họ tên đầy đủ / biệt danh trong aliases cũng coi là đã biết
+        seen_chars |= {v.lower() for v in split_variants(r.get("aliases"))}
     seen_gloss = {r["source"].strip().lower() for r in old_gloss}
     for r in old_gloss:                                    # biến thể viết sai (vd Shcale) cũng coi là đã biết
         seen_gloss |= {v.lower() for v in split_variants(r.get("variants"))}
@@ -316,6 +327,8 @@ def main():
 
     all_en = "\n".join(p for c in en_ch.values() for p in c["paras"])
     known_all = [r["name"] for r in old_chars] + [r["source"] for r in old_gloss]
+    for r in old_chars:
+        known_all += split_variants(r.get("aliases"))
     for r in old_gloss:
         known_all += split_variants(r.get("variants"))
     counts, first_ctx, all_ctx = find_new_candidates(en_ch, known_all, include_short_sfx=a.with_glossary,
@@ -330,7 +343,8 @@ def main():
             print(f"  - {w:<24} (x{total}) [Ch.{ch}:{idx}]{hint} {p[:100]}")
         return
 
-    client = load_gemini_client()
+    client_holder = {"client": None}
+    cache_dir = os.path.join(a.seed_dir, "llm_cache")
     found_chars, found_gloss, failed = [], [], []
 
     for ch in sorted(en_ch):
@@ -351,12 +365,18 @@ def main():
                 vi_indices = sorted({j for i in picked_idx for j in (i - 1, i, i + 1) if 1 <= j <= len(vi_all)})
             vi_filtered = [f"[Đoạn {j}] {vi_all[j - 1]}" for j in vi_indices]
 
-        print(f"Ch.{ch}: gửi {len(en_filtered)}/{len(en_all)} đoạn đã lọc tới {a.model}...")
         known_c = [r["name"] for r in old_chars] + [r["name"] for r in found_chars]
         known_g = [r["source"] for r in old_gloss] + [r["source"] for r in found_gloss]
         prompt = build_prompt(ch, en_filtered, vi_filtered, known_c, known_g, a.with_glossary)
         try:
-            res = call_gemini(client, a.model, prompt)
+            res, from_cache = call_gemini(
+                client_holder, a.model, prompt,
+                cache_dir=cache_dir, ch_num=ch, use_cache=not a.no_cache,
+            )
+            if from_cache:
+                print(f"Ch.{ch}: lấy từ cache ({len(en_filtered)}/{len(en_all)} đoạn, không gọi lại API)...")
+            else:
+                print(f"Ch.{ch}: đã gửi {len(en_filtered)}/{len(en_all)} đoạn đã lọc tới {a.model}...")
         except Exception as e:                             # một chương lỗi không làm mất kết quả các chương khác
             print(f"   ! Ch.{ch}: gọi Gemini thất bại ({type(e).__name__}: {str(e)[:120]}), bỏ qua chương này")
             failed.append(ch)
@@ -367,11 +387,12 @@ def main():
             if not name or name.lower() in seen_chars:
                 continue
             seen_chars.add(name.lower())
+            seen_chars |= {v.lower() for v in split_variants(getattr(c, "aliases", ""))}
             hits = count_hits(name, all_en) if c.kind == "person" else None
             found_chars.append(dict(
                 name=name, kind=c.kind, gender="" if c.gender == "unknown" else c.gender,
                 display_vi=c.display_vi or name, third_person=c.third_person,
-                speech_style=c.speech_style, description=c.description,
+                speech_style=c.speech_style, aliases=getattr(c, "aliases", ""), description=c.description,
                 _hits=hits, _ch=ch,
             ))
 
@@ -407,7 +428,7 @@ def main():
         print(f"\n! Các chương gọi API thất bại (chạy lại để thử): {failed}")
 
     if not a.apply:
-        print("\n[XEM TRƯỚC] Chưa ghi file. Thêm --apply để nối vào CSV.")
+        print("\n[XEM TRƯỚC] Chưa ghi file. Thêm --apply để nối vào CSV (sẽ dùng lại cache, không gọi lại API).")
         return
 
     if ok_chars:
