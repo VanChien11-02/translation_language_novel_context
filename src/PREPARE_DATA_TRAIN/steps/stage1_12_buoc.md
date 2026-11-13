@@ -6,18 +6,15 @@ Tài liệu này mô tả cách Stage 1 (chuẩn bị dữ liệu để fine-tun
 
 ## 1. Tóm tắt trạng thái hiện tại
 
-| Hạng mục | Kết quả (chạy thật trên máy bạn) |
+| Hạng mục | Kết quả / Trạng thái |
 |---|---|
-| Dữ liệu gán nhãn | 277 đoạn (chương 1: 99, chương 2: 178), 0 lỗi nhãn |
-| Nhân vật / thuật ngữ | 10 nhân vật, 14 thuật ngữ, style guide 269 ký tự |
-| Rule xưng hô | 16 rule ban đầu, sau đó thêm rule cho `Group`; còn 6 tổ hợp (speaker, listener, mode, state) chưa có rule, đã xem xét và chủ ý để trống |
-| Chunk (offset 0) | 23 chunk: chương 1 có 8, chương 2 có 15 |
-| Xuất dữ liệu | train 125 mẫu, val 8 mẫu (không nhãn), val_labeled 8 mẫu (có nhãn) |
-| Kiểm tra rò rỉ train/val | 0 mẫu vi phạm, 0 ví dụ lấy từ đoạn val |
-| Chia train/val | Val = chương 2 từ đoạn 78 (101 đoạn); train = chương 1 + chương 2 đoạn 1–77 (176 đoạn) |
-| Độ dài | Tối đa 6199 ký tự (train) và 6590 ký tự (val) cho prompt + đáp án. **Chưa đo token** |
+| Giai đoạn | **Đã hoàn tất Stage 1 cho Chương 1–10**, sẵn sàng cho Stage 2 (`01_train_qwen3_qlora.ipynb`) |
+| Nguồn dữ liệu | 3 file Excel: Ch.1–2 (`annotation_sheet_annotated.xlsx`), Ch.3–4 (`chapters_3_4\out\annotation_sheet.xlsx`), Ch.5–10 (`chapters_5_10\out\annotation_sheet.xlsx`) |
+| Công cụ hỗ trợ mới | `stage1.py`, `check_chapter_files.py`, `extract_seed.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `steps\step6c_qa_pronouns.py` |
+| Chuẩn hóa tên & nhãn | Hỗ trợ cột `aliases` trong `characters.csv`, `canon_char_label` (sắp xếp nhóm theo bảng chữ cái), `recall`/`imagine`/`write` chuẩn hóa theo Phương án A |
+| Chia train/val mặc định | `"val": "10"` trong `stage1_config.json`, `styles: "both"`, `scope: "chapter"`, `tokenizer: "Qwen/Qwen3-4B"` |
 
-Kết luận: Stage 1 đã hoàn chỉnh về chức năng. Trước khi đóng hẳn nên làm 3 việc nhỏ ở mục 7 (đo token, rà bản dịch đoạn 1:71, xác nhận các bản vá).
+Kết luận: Stage 1 đã hoàn chỉnh cho toàn bộ Chương 1–10. Chi tiết checklist 9 bước bổ sung chương mới xem tại `..\STAGE1_RUNBOOK.md`.
 
 ---
 
@@ -65,12 +62,12 @@ SQL Server (ContextTranslate) ◄───┤ [2] kiểm tra DB   [3] nạp đo�
 
 ## 3. Chi tiết 12 bước
 
-Mỗi bước là một file `stepN_*.py`, đặt cùng thư mục (hiện là `src/PREPARE_DATA_TRAIN/test/`). Mọi bước ghi DB đều có `--dry-run` (chạy thử rồi hủy) và chạy lại không nhân đôi dữ liệu.
+Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/PREPARE_DATA_TRAIN/steps/`). Các script ngoài và chính các bước trong `steps/` import thống nhất theo chuẩn `from steps.stepX import ...` (cần chạy lệnh từ `src/PREPARE_DATA_TRAIN/`, và `pyrightconfig.json` giúp VS Code/Pylance nhận diện sạch). Mọi bước ghi DB đều có `--dry-run` (chạy thử rồi hủy) và chạy lại không nhân đôi dữ liệu.
 
 ### Bước 1 – Đọc Excel và kiểm tra nhãn (`step1_read_excel.py`)
-- **Việc làm:** đọc sheet `Annotate`, kiểm tra trùng (chương, đoạn), `mode`, `speaker` (bắt buộc với speech/thought), `state`, `confirmed = Y`, có `source_en`.
+- **Việc làm:** đọc sheet `Annotate`, chuẩn hóa tên nhóm qua `canon_char_label`, kiểm tra trùng (chương, đoạn), `mode` (`MODES`), `speaker` (bắt buộc với speech/thought), `state` (`STATES` gồm 20 trạng thái, có `uncomfortable`, `recall`, `imagine`, `write`), `confirmed = Y`, có `source_en`.
 - **Không đụng DB.** Dùng để bắt lỗi nhãn sớm với số dòng Excel cụ thể.
-- **Lệnh:** `python step1_read_excel.py annotation_sheet_annotated.xlsx`
+- **Lệnh:** `python steps\step1_read_excel.py annotation_sheet_annotated.xlsx`
 
 ### Bước 2 – Kiểm tra kết nối và bảng (`step2_check_db.py`)
 - Kết nối SQL Server bằng `pyodbc`, kiểm tra các bảng/cột Stage 1 cần. Cung cấp `get_conn()` cho các bước sau.
@@ -208,21 +205,16 @@ Mỗi bước là một file `stepN_*.py`, đặt cùng thư mục (hiện là `
 
 ## 7. Điểm còn lỗi, rủi ro và việc chưa làm
 
-### A. Nên làm trước khi sang Stage 2
-1. **Đo token thật.** Báo cáo mới chỉ có ký tự (tối đa 6590). Theo quy tắc xấp xỉ ký tự / 3 của gói gốc thì khoảng 2200 token, nhưng cần đo thật để đặt `max_seq_length`:
-   `python step12_export.py --out <thư mục> --tokenizer Qwen/Qwen3-4B --dry-run` (cần `pip install transformers` và mạng).
-2. **Rà bản dịch đoạn 1:71** (`.....Why?` đang dịch thành `.....Làm thế nào?`). Nếu là sót thì sửa ô `target_vi` trong Excel, chạy lại bước 3 (sẽ báo `cập nhật: 1`) rồi xuất lại.
-3. **Xác nhận các bản vá đã áp** rồi xuất lại một lần cuối:
-   - Bước 10: có dòng `local = set(present_characters(w, text))` trong `build_context_unlabeled`.
-   - Bước 11: có `MIN_EXAMPLE_CHARS = 15`.
-   - Dữ liệu trong DB hiện sạch (đoạn 2:56 và 2:61 đúng chính tả). Có thể kiểm tra file xuất bằng PowerShell:
-     `Select-String -Path train.jsonl,val.jsonl -Pattern "Hisappearance|Scratcheshad|andthis|eventhe|toworry|beenchasing|allof"` (không có kết quả là đúng).
+### A. Trạng thái các mục kiểm tra trước Stage 2 (đã hoàn tất cho Ch.1–10)
+1. **Đo token thật:** đã bật `"tokenizer": "Qwen/Qwen3-4B"` trong `stage1_config.json` để `stage1.py export` đo token trực tiếp bằng tokenizer của model.
+2. **Rà bản dịch & kiểm tra dấu/khoảng trắng:** `check_chapter_files.py` + `align_clean.py` + `steps\step6c_qa_pronouns.py --unlabeled` xử lý ngay ở đầu quy trình khi thêm chương mới.
+3. **Kiểm tra phiên bản module & đường dẫn:** `stage1.py export` tự kiểm tra `check_versions()`; `pyrightconfig.json` ở gốc repo + `from steps.stepX import ...` thống nhất import sạch giữa CLI và IDE.
 
-### B. Chức năng đã đề xuất nhưng chưa làm
-4. **Kiểm tra chiều ngược: bản dịch gold có thật sự dùng đúng đại từ trong rule không** (kiểu `pronoun_qa`). Ở bước 6 đã đề xuất nhưng chưa thực hiện. Đây là phép kiểm tra chất lượng dữ liệu quan trọng nhất còn thiếu, vì cả dự án xoay quanh xưng hô.
-5. **`StoryEvents` và chunk cửa sổ khó** quanh điểm đổi xưng hô.
-6. **`<facts>` luôn trống** (bảng `ContextFacts` chưa dùng). Với 500 chương và hàng trăm nhân vật, cần có cách nạp bối cảnh dài hạn mà không phải viết tay.
-7. **Script đánh giá trên `val.jsonl`:** so output của mô hình với bản gold, đo tỷ lệ xưng hô đúng. Thuộc giai đoạn dịch thử (Stage 3.5).
+### B. Chức năng đã hoàn thiện vs đang chờ Stage 3
+4. **Kiểm tra ngược chiều & gợi ý rule tự động:** **Đã hoàn thành** trong [`steps\step6c_qa_pronouns.py`](step6c_qa_pronouns.py), [`src\FINE-TUNE_MODEL\pronoun_qa.py`](../../FINE-TUNE_MODEL/pronoun_qa.py) và [`suggest_pronoun_rules.py`](../suggest_pronoun_rules.py). *(Lưu ý: QA ngược chiều chấp nhận `Vi phạm > 0` nếu là lời nói với người nghe về người thứ 3 hoặc trích dẫn đặc biệt).*
+5. **`StoryEvents` và chunk cửa sổ khó:** chưa triển khai (thuộc mở rộng sau).
+6. **`<facts>` luôn trống** (bảng `ContextFacts` chưa dùng).
+7. **Script đánh giá trên `val.jsonl`:** thuộc Stage 2 (`01_train_qwen3_qlora.ipynb` đã chấm `pronoun_violation_rate` trên `val.jsonl` nhờ `val_labeled.jsonl`) và Stage 3.5.
 
 ### C. Rủi ro thiết kế
 8. **Đồng nhất train – dịch thật (train/inference parity):** Stage 3 phải gọi lại **đúng các hàm của bước 9–11** (kiểu không nhãn, `scope=chapter`, prev, examples). Mã Stage 3 chưa viết; nếu viết lại riêng sẽ dễ lệch.
@@ -272,7 +264,6 @@ Mỗi bước là một file `stepN_*.py`, đặt cùng thư mục (hiện là `
 
 ## 10. Bước tiếp theo
 
-1. Hoàn tất 3 việc ở mục 7.A.
-2. Xử lý mục 7.B.4 (kiểm tra đại từ bản dịch gold) nếu muốn chắc về chất lượng dữ liệu trước khi train.
-3. Chuyển sang Stage 2: upload `drive_bundle` lên Google Drive, chạy notebook train (Qwen3-4B, Unsloth QLoRA), lưu LoRA adapter.
-4. Sau đó viết Stage 3/3.5 bằng cách **tái dùng các hàm của bước 9–11**, đảm bảo parity với lúc train.
+1. Stage 1 cho Chương 1–10 đã hoàn tất; giữ `drive_bundle` mới nhất từ `stage1.py export`.
+2. Chuyển sang **Stage 2**: upload `drive_bundle` lên Google Drive, chạy notebook [`01_train_qwen3_qlora.ipynb`](../../FINE-TUNE_MODEL/01_train_qwen3_qlora.ipynb), theo dõi `pronoun_violation_rate` trên tập `val` (Chương 10) và lưu LoRA adapter.
+3. Sau đó viết **Stage 3 / 3.5** bằng cách **tái dùng các hàm của bước 9–11** (`from steps.step10_unlabeled import ...`, `from steps.step11_prev_examples import ...`), đảm bảo parity với lúc train.

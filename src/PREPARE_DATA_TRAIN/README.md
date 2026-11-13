@@ -1,6 +1,6 @@
 # Stage 1 – Chuẩn bị dữ liệu train: hướng dẫn thêm chương mới
 
-Tài liệu này dành cho lúc bạn có thêm chương (cả bản gốc EN và bản dịch VI) và muốn đưa chúng vào dữ liệu train. Mô tả chi tiết thiết kế 12 bước nằm ở file `steps\stage1_12_buoc.md`; hướng dẫn chi tiết luồng AI (`extract_seed.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `steps\step6c_qa_pronouns.py`, cách test và A/B test Stage 2) nằm ở file `AI_SEED_AND_LABEL_GUIDE.md`; file này tập trung vào **việc cần làm, theo thứ tự**.
+Tài liệu này dành cho lúc bạn có thêm chương (cả bản gốc EN và bản dịch VI) và muốn đưa chúng vào dữ liệu train. Sổ tay chạy nhanh từng bước (9 bước thực hành) nằm ở `STAGE1_RUNBOOK.md`; mô tả chi tiết thiết kế 12 bước lõi nằm ở `steps\stage1_12_buoc.md`; hướng dẫn chi tiết luồng AI (`extract_seed.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `steps\step6c_qa_pronouns.py`, cách test và A/B test Stage 2) nằm ở `AI_SEED_AND_LABEL_GUIDE.md`. File này tổng hợp cấu trúc & quy ước dữ liệu Stage 1.
 
 ---
 
@@ -37,10 +37,12 @@ src\PREPARE_DATA_TRAIN\
 ├─ suggest_pronoun_rules.py      # [Seed]   Tự động gom & gợi ý rule mới cho pronoun_rules.csv
 ├─ stage1.py                     # [Chính]  Lệnh điều phối 12 bước (prepare, export, all)
 ├─ stage1_config.json            # Cấu hình đường dẫn mặc định cho stage1.py
+├─ STAGE1_RUNBOOK.md             # Checklist 9 bước chạy Stage 1 từ A–Z
 ├─ prompt_template.py            # Mẫu prompt v1 dùng chung cho train và dịch
 ├─ README.md                     # Tài liệu hướng dẫn tổng quan này
-├─ AI_SEED_AND_LABEL_GUIDE.md    # Hướng dẫn chi tiết luồng AI gán nhãn & các bước chạy thực tế
-├─ steps\                        # Thư mục chứa 12 bước lõi (step1..step12) được stage1.py gọi
+├─ AI_SEED_AND_LABEL_GUIDE.md    # Hướng dẫn chi tiết luồng AI gán nhãn & QA đại từ
+├─ steps\                        # Package chứa 12 bước lõi (import chuẩn: from steps.stepX import ...)
+│   ├─ __init__.py
 │   ├─ step1_read_excel.py       # Đọc & kiểm tra hợp lệ annotation_sheet.xlsx
 │   ├─ step2_check_db.py         # Kết nối & kiểm tra bảng SQL Server
 │   ├─ step3_import_db.py        # Nạp đoạn văn & nhãn vào ChapterParagraphs
@@ -69,7 +71,7 @@ src\PREPARE_DATA_TRAIN\
 | `suggest_pronoun_rules.py` | Tự động gom & gợi ý dòng mới cho `pronoun_rules.csv` (`--offline` hoặc Gemini 1 request) |
 | `stage1.py`, `stage1_config.json` | Lệnh chạy chính (`prepare`, `export`, `all`) |
 | `steps\step6c_qa_pronouns.py` | Soát đại từ ngược chiều (`labeled`) và soát thô trước gán nhãn (`--unlabeled`) |
-| `steps\step1_...py` → `step12_...py` | Các module 12 bước lõi (`stage1.py` và các script ngoài tự động import từ `steps\`) |
+| `steps\step1_...py` → `step12_...py` | Các module package `steps` của 12 bước lõi (mọi script dùng chuẩn `from steps.stepX import ...`, có `pyrightconfig.json` ở gốc repo hỗ trợ IDE) |
 | `prompt_template.py` | Mẫu prompt dùng chung cho train và dịch (đừng sửa nếu chưa định train lại) |
 
 Cài thư viện (trong `.venv`):
@@ -88,7 +90,8 @@ Cấu hình `stage1_config.json` cạnh `stage1.py`. Khi có thêm Excel mới, 
 {
   "xlsx": [
     "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\annotation_sheet_annotated.xlsx",
-    "E:\\app\\translation_language_novel_context\\data\\chapters_3_10\\out\\annotation_sheet.xlsx"
+    "E:\\app\\translation_language_novel_context\\data\\chapters_3_4\\out\\annotation_sheet.xlsx",
+    "E:\\app\\translation_language_novel_context\\data\\chapters_5_10\\out\\annotation_sheet.xlsx"
   ],
   "seed_dir": "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\seed",
   "out_dir": "E:\\app\\translation_language_novel_context\\data\\export",
@@ -197,10 +200,11 @@ Lưu ý khi dùng `extract_seed.py`:
 
 Tất cả file nằm trong thư mục `seed\`, lưu dạng **CSV UTF-8**. Tên nhân vật phải **giống hệt nhau** ở mọi nơi (Excel, `characters.csv`, `pronoun_rules.csv`).
 
-**`characters.csv`**: `name, kind, gender, display_vi, third_person, speech_style, description`
-- `kind`: `person` (người), `group` (nhóm, ví dụ `Arona, Plana`, `Group`), `narrator`.
+**`characters.csv`**: `name, kind, gender, display_vi, third_person, speech_style, aliases, description`
+- `kind`: `person` (người), `group` (nhóm — tên thành viên được `canon_char_label` chuẩn hóa theo thứ tự chữ cái, vd `Arona, Plana`, `Saori, Wakamo`; hoặc nhóm chung `Group`, `Crowd`), `narrator`.
 - `gender`: `male` hoặc `female`, để trống nếu chưa rõ (hiện trong prompt là `?`).
 - `third_person`: cách người dẫn truyện gọi nhân vật (ví dụ Sensei là `anh / anh ta`).
+- `aliases`: tên gọi khác / biệt danh, phân cách bằng `|` (vd `Prefect Team Head`, `Rikuha Aru`, `Takanashi Hoshino`) để `extract_seed.py` và `auto_label.py` nhận ra và quy về tên chính `name`.
 
 **`glossary.csv`**: `source, target, type, do_not_translate, variants, note`
 - `do_not_translate = 1` nghĩa là giữ nguyên (ví dụ `Schale`). `variants` là các biến thể viết sai cần nhận ra, ngăn cách bằng `|`.
@@ -265,11 +269,10 @@ Kết quả trong `--out`:
 | Chương/đoạn không ghép được | Bản dịch có đoạn thừa hoặc chương thiếu | Sửa trong file `.txt` rồi chạy lại, hoặc xử lý trong Excel |
 | Đoạn gốc không có bản dịch | Cột `target_vi` trống | Điền bản dịch trong Excel. Nếu bỏ trống, các chunk chứa đoạn này **bị bỏ khỏi dữ liệu train** |
 | Ghép độ tin cậy thấp (`low`) | Có thể ghép nhầm đoạn | Đối chiếu EN và VI trong Excel, sửa ô `target_vi` nếu sai |
-| Cảnh báo cần sửa tay | Dấu ngoặc kép không cân, hoặc từ cần xem (`hai người`, `ông`, `bạn`) | Xem mục dưới |
+| Cảnh báo cần sửa tay | Dấu ngoặc kép không cân, hoặc từ cần xem (`ông`, `bạn`) | Xem mục dưới |
 | Dòng ghi `(gộp với đoạn trên)` | Hai đoạn gốc cùng ứng với một đoạn dịch | Chunk chứa dòng này bị bỏ khỏi train (báo là "đoạn dịch bị gộp" ở bước export). Chấp nhận mất, hoặc tách bản dịch cho từng đoạn |
 
 Về các từ cần kiểm tra trong bản dịch (đã chốt trong quy ước):
-- `hai người` → thường phải là `hai em` khi Sensei nói với Arona/Plana.
 - `ông` → `anh` khi nói về Sensei.
 - `bạn` → xem lại, Plana/Arona nói với Sensei dùng `thầy`.
 
@@ -302,7 +305,7 @@ Mở `annotation_sheet.xlsx`, làm việc ở sheet **Annotate**. Cột `mode`, 
 | `mode` | `speech` (lời nói), `thought` (suy nghĩ), `narration` (lời dẫn), `system` (tin nhắn hệ thống), `sfx` (tiếng động) |
 | `speaker` | Người nói/nghĩ. Lời dẫn là `Narrator`. `speech` và `thought` **bắt buộc có speaker**. Suy nghĩ mặc định là `Sensei` |
 | `listener` | Nói với ai. Để trống nếu độc thoại, lời dẫn, tiếng động. Nhóm chọn đúng tên trong dropdown (`Arona, Plana`, không phải `Arona\|Plana` như sheet Hướng dẫn ghi) |
-| `state` | Một trong: `normal, worried, hostile, sarcastic, panic, regret, pleading, joking, serious, sad, tired, happy, suffer, chill, confused, angry`. Mặc định `normal` |
+| `state` | Một trong 20 trạng thái: `normal, worried, hostile, sarcastic, panic, regret, pleading, joking, serious, sad, tired, happy, suffer, chill, confused, angry, uncomfortable, recall, imagine, write`. Mặc định `normal` (nếu `recall`/`imagine` dùng ở `speech`/`thought`; `write` dùng kèm `mode = system`) |
 | `confirmed` | Gõ `Y` khi đã kiểm tra dòng đó. **Mọi dòng được nạp đều phải có `Y`** |
 | `scene_break` | `Y` ở đoạn **đầu tiên** của cảnh mới (đã tự điền nếu bản gốc có `* * *`) |
 | `note` | Ghi chú tự do |
@@ -444,10 +447,10 @@ Khối lượng gán nhãn là phần tốn thời gian nhất (chương 1–2 g
 
 ---
 
-## 13. Chưa làm / cần biết
+## 13. Trạng thái hiện tại & lưu ý trước Stage 2–3
 
-- **Kiểm tra ngược chiều bản dịch gold (mục B.4)** đã có trong `steps\step6c_qa_pronouns.py` (cùng bản nâng cấp tách vai ở `src\FINE-TUNE_MODEL\pronoun_qa.py`, hỗ trợ cả chế độ có nhãn và `--unlabeled`).
+- **Dữ liệu Stage 1 (Chương 1–10) đã sẵn sàng qua Stage 2:** đủ 3 file Excel (Ch.1–2, Ch.3–4, Ch.5–10), `seed/` (kèm cột `aliases` và `canon_char_label`), QA đại từ (`steps\step6c_qa_pronouns.py`) và `stage1.py prepare` / `export`.
 - **Stage 3 (dịch chương mới, không nhãn) chưa viết**; khi viết phải dùng lại đúng các hàm kiểu không nhãn ở `steps\step10_unlabeled.py` / `steps\step11_prev_examples.py` để khớp với lúc train.
 - `<facts>` trong prompt luôn trống; `<scene>` hiện luôn là `-`.
 - Chỉ hỗ trợ SQL Server.
-- Danh sách đầy đủ các điểm còn lỗi nằm ở mục 7 của `steps\stage1_12_buoc.md`.
+- Danh sách chi tiết thiết kế 12 bước nằm ở [`steps\stage1_12_buoc.md`](steps/stage1_12_buoc.md).

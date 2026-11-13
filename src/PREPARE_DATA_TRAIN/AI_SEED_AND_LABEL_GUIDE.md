@@ -25,7 +25,7 @@ Tài liệu này tổng hợp thiết kế, luồng xử lý và cách kiểm th
 
 Nguyên tắc cốt lõi: **đo trước khi tin**, ưu tiên **độ chính xác của `speaker` / `listener`** (tránh làm hỏng khối `<pronouns>` khi train), và không tự động đánh dấu `confirmed = Y`.
 
-> **Tổ chức thư mục:** Các công cụ điều phối và AI (`check_chapter_files.py`, `extract_seed.py`, `align_clean.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `stage1.py`) nằm ngay tại `src\PREPARE_DATA_TRAIN\`; còn 12 bước lõi (`step1_read_excel.py` .. `step12_export.py`, `step6b_show_missing.py`, `step6c_qa_pronouns.py`, `stage1_12_buoc.md`) nằm gọn trong `src\PREPARE_DATA_TRAIN\steps\`.
+> **Tổ chức thư mục & import chuẩn:** Các công cụ điều phối và AI (`check_chapter_files.py`, `extract_seed.py`, `align_clean.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `stage1.py`) nằm tại `src\PREPARE_DATA_TRAIN\`; 12 bước lõi (`step1_read_excel.py` .. `step12_export.py`, `step6b_show_missing.py`, `step6c_qa_pronouns.py`, `stage1_12_buoc.md`) nằm trong package `steps\`. Toàn bộ codebase import thống nhất qua `from steps.stepX import ...` (có `pyrightconfig.json` ở gốc repo hỗ trợ IDE).
 
 ---
 
@@ -81,12 +81,13 @@ python extract_seed.py `
 ## 3. Bước 1 & Bước 2: QA đại từ (`pronoun_qa.py`, `steps\step6c_qa_pronouns.py`) và Tầng 1 (`align_clean.py`)
 
 ### 3.1. Nâng cấp `src\FINE-TUNE_MODEL\pronoun_qa.py`
-- Bổ sung `"chàng"`, `"hắn"` vào `PRON_RX` và thêm `"anh ấy"` vào `IGNORE` (cùng `"chúng ta"`, `"anh ta"`, `"hắn ta"`, `"cô ấy"`, `"em ấy"` để không bắt nhầm chữ `"anh"` khi nhắc tới Sensei ở ngôi thứ 3) *(chủ ý không thêm `"mình"` vì tiếng Việt dùng `"chính mình"` / `"của mình"` phản thân rất nhiều — chạy thử trên Ch.1–2 gold cho thấy thêm `"mình"` gây dương tính giả ở đoạn `2:67`, `2:74`, `2:88`)*.
+- Mở rộng `PRON_RX` với đại từ ngôi 1–3 (`chàng`, `hắn`, `tớ`, `bọn tôi`, `cô ta`, `thầy ấy`, `đàn ông`, `cô gái`...) và thêm `"anh ấy"` vào `IGNORE` (cùng `"chúng ta"`, `"anh ta"`, `"hắn ta"`, `"cô ấy"`, `"em ấy"`) để không bắt nhầm khi nhắc tới nhân vật ở ngôi thứ 3 *(chủ ý không thêm `"mình"` vì tiếng Việt dùng `"chính mình"` / `"của mình"` phản thân rất nhiều)*.
 - **Tách vai `self` / `address` (`split_role_tokens`):**
   - Sửa lỗi cũ gộp chung `"em"` làm cho `Sensei` (`address="em"`) cho phép nhầm `"chúng em"`, hoặc `Arona, Plana` (`self="chúng em"`) cho phép nhầm `"hai em"`.
-  - Bắt lỗi đảo vai cho các đại từ ít mơ hồ (`STRICT_FIRST = {tôi, ta, chúng tôi, chúng em, tao}` vs `STRICT_SECOND = {ngươi, hai em, các em, bạn, mày}`). Những từ dùng hai chiều (`em, thầy, anh, cô, ông`) vẫn chấp nhận trong tập hợp để tránh báo nhầm.
+  - Bắt lỗi đảo vai (`STRICT_FIRST = {tôi, ta, chúng tôi, chúng em, tao, thầy}` vs `STRICT_SECOND = {ngươi, hai em, các em, bạn, mày}`).
 - **Sửa `_norm_listener` trong `find_rule_line`:** coi `None`, `""`, `"*"`, `"(không rõ người nghe)"` là tương đương nhau (khớp đúng định dạng `NO_LISTENER` của `steps\step9_context.py`).
 - Bổ sung `unlabeled_violations()` để kiểm tra bản dịch chưa gán nhãn.
+- **Lưu ý đánh giá QA (`step6c_qa_pronouns.py`):** không bắt buộc `Vi phạm = 0` tuyệt đối; `Vi phạm > 0` vẫn chấp nhận được nếu là nhân vật nói với người nghe về người thứ 3 hoặc trích dẫn/thần chú đặc biệt.
 
 ### 3.2. Công cụ QA `steps\step6c_qa_pronouns.py`
 Có 2 chế độ chạy ngay (không cần API, không đụng DB):
@@ -173,13 +174,17 @@ python auto_label.py `
   --dry-run
 
 # 2. Chạy thật trên Chương 3 (mặc định gemini-3.1-flash-lite, tự sao lưu .bak trước khi ghi cột llm_*)
-#    Thêm --delay 4.5 để an toàn dưới giới hạn 15 RPM
+#    Thêm --delay 4.5 để an toàn dưới giới hạn 15 RPM (mặc định timeout 45s/request, thêm --retries 1 nếu muốn bỏ qua nhanh khi 503)
 python auto_label.py `
   --xlsx E:\app\translation_language_novel_context\data\chapters_3_4\out\annotation_sheet.xlsx `
   --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
   --few-shot-xlsx E:\app\translation_language_novel_context\data\transfer_and_annotation\annotation_sheet_annotated.xlsx `
   --chapters 3 --delay 4.5
 ```
+
+> **Tính năng đồng bộ tên & nhãn theo Phương án A:**
+> - **Cột `aliases` & chuẩn hóa nhóm (`canon_char_label`):** Các biến thể tên trong `characters.csv` (như `Prefect Team Head` → `Hina`) tự động quy về tên chính khi chạy `extract_seed.py`, `auto_label.py` và `--merge-llm`; tên nhóm có dấu phẩy được sắp xếp thống nhất theo bảng chữ cái (`Wakamo, Saori` → `Saori, Wakamo`).
+> - **Phương án A cho `mode`/`state`:** Khi `--merge-llm`, `llm_mode = write` tự chuẩn hóa thành `mode = system, state = write`; `recall` / `imagine` tự chuyển về `speech` / `thought` + `state = recall` / `imagine` để khớp schema SQL và Stage 3.
 
 ### 5.4. Cách rà Excel & đo điểm hòa vốn
 - **Đo thước đo thật trên Chương 3** (không dùng Ch.2 để tin hoàn toàn vì `pronoun_rules.csv` và `description` được viết dựa trên Ch.1–2). Sau khi rà xong Ch.3 bằng tay, chạy lại chế độ chấm (truyền cùng `--few-shot-xlsx` để khớp cache) nhằm đo chính xác độ đúng của vùng xanh vs vùng cam:
@@ -340,8 +345,8 @@ Khi bắt đầu làm đợt Chương 5–10, thực hiện tuần tự 7 bướ
    - Mở Excel rà dòng màu cam + 10% dòng màu xanh, điền `Y` vào cột `confirmed_llm`, lưu và **đóng Excel**.
    - Chạy `python auto_label.py --xlsx ... --seed ... --merge-llm --dry-run` rồi bỏ `--dry-run` để gộp sang cột chính. *(Nếu sửa lại `llm_*` sau khi đã gộp, chỉ cần chạy lại `--merge-llm` là cột chính tự đồng bộ lại, kể cả khi xóa trống `llm_listener`.)*
 6. **Gợi ý rule mới (`suggest_pronoun_rules.py`) & QA ngược chiều (`steps\step6c_qa_pronouns.py`):**
-   - Chạy `python suggest_pronoun_rules.py --xlsx ... --seed ... --chapters 5-10 --offline` (hoặc bỏ `--offline` dùng Gemini), thêm `--apply`, mở `pronoun_rules.csv` kiểm tra và gõ `Y` vào cột `confirmed`.
-   - Chạy `python steps\step6c_qa_pronouns.py --xlsx ... --seed ... --chapters 5-10` để xác nhận không còn vi phạm đại từ.
+   - Chạy `python suggest_pronoun_rules.py --xlsx ... --seed ... --chapters 5-10` (hoặc thêm `--offline`), kết quả xem trước tự lưu vào `seed\llm_cache\last_pronoun_suggestions.json`. Sau đó chạy `python suggest_pronoun_rules.py --seed ... --apply` để ghi thẳng từ file xem trước vào `pronoun_rules.csv` mà **không gọi API lần 2**; mở `pronoun_rules.csv` kiểm tra và gõ `Y` vào cột `confirmed`.
+   - Chạy `python steps\step6c_qa_pronouns.py --xlsx ... --seed ... --chapters 5-10` để rà lại lỗi sai vai xưng hô (cho phép `Vi phạm > 0` nếu là ngoại lệ nhắc tới người thứ 3 hoặc trích dẫn đặc biệt).
 7. **Cập nhật `stage1_config.json` (thêm file Excel Ch.5–10 vào danh sách `"xlsx"`, đặt `"val": "10"`) và chạy `stage1.py all`:**
    ```powershell
    python stage1.py all --dry-run
