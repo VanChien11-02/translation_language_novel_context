@@ -15,14 +15,20 @@ Dùng thử:
   python step11_prev_examples.py --show 2 4 --no-prev --no-examples
   python step11_prev_examples.py --stats"""
 import argparse
+import os
+import sys
 from bisect import bisect_left
 from collections import Counter
 
-from step3_import_db import BOOK_KEY, get_book_id
-from step7_chunking import chunk_paras
-from step9_context import PT, build_context, load_world, para_records
-from step10_unlabeled import (SCOPES, build_context_unlabeled, leaks_labels, para_records_unlabeled,
-                              present_characters, scope_texts, scrubbed)
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from steps.step3_import_db import BOOK_KEY, get_book_id
+from steps.step7_chunking import chunk_paras
+from steps.step9_context import PT, build_context, load_world, para_records
+from steps.step10_unlabeled import (SCOPES, build_context_unlabeled, leaks_labels, para_records_unlabeled,
+                                    present_characters, scope_texts, scrubbed)
 
 PREV_COUNT = 2         # số đoạn trước chunk đưa vào <prev>
 MAX_EXAMPLES = 2
@@ -163,7 +169,7 @@ def main():
     if not (args.show or args.stats):
         ap.error("chọn --show CHAPTER INDEX hoặc --stats")
 
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

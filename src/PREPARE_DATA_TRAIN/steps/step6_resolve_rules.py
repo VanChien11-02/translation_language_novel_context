@@ -7,10 +7,16 @@ Chỉ ĐỌC từ DB, không ghi gì. In ra:
 Xem chi tiết một đoạn:  python step6_resolve_rules.py --explain 2 15"""
 import argparse
 import csv
+import os
+import sys
 from collections import Counter, defaultdict
 
-from step3_import_db import BOOK_KEY, get_book_id
-from step5_pronoun_rules import pos
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from steps.step3_import_db import BOOK_KEY, get_book_id
+from steps.step5_pronoun_rules import pos
 
 NEEDS_RULE = ("speech", "thought")     # narration/system/sfx không dùng rule xưng hô
 
@@ -132,7 +138,7 @@ def main():
     ap.add_argument("--explain", nargs=2, type=int, metavar=("CHAPTER", "PARA"))
     ap.add_argument("--out", default="missing_rules.csv")
     args = ap.parse_args()
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

@@ -4,10 +4,16 @@ Dùng --dry-run để chạy thử: làm hết mọi việc rồi HỦY, không 
 python step3_import_db.py <xlsx> [--dry-run]"""
 import argparse
 import hashlib
+import os
+import sys
 from collections import Counter
 from datetime import datetime
 
-from step1_read_excel import read_rows, validate
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from steps.step1_read_excel import read_rows, validate
 
 BOOK_KEY = "blue-archive"
 GROUP_NAMES = {"Group", "Crowd"}   # nhãn nhóm chung chung
@@ -53,11 +59,11 @@ def get_or_create_chapter(cur, book_id, number, cache):
 
 
 def get_or_create_character(cur, book_id, label, chapter, cache):
-    """'Arona, Plana' là một nhân vật NHÓM (và Arona, Plana cũng được tạo riêng)."""
+    """'Arona, Plana' là một nhân vật NHÓM (và Arona, Plana cũng được tạo riêng). Tự sắp xếp bảng chữ cái để 'Wakamo, Saori' == 'Saori, Wakamo'."""
     label = clean(label)
     if label is None:
         return None
-    names = [n.strip() for n in label.split(",") if n.strip()]
+    names = sorted({n.strip() for n in label.split(",") if n.strip()}, key=lambda x: x.lower())
     key = ", ".join(names)
     if key in cache:
         return cache[key]
@@ -137,7 +143,7 @@ def main():
             print("  -", e)
         raise SystemExit(1)
 
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         stat, n_chars = import_rows(conn, rows)

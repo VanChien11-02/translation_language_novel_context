@@ -23,10 +23,10 @@ _STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _STAGE1_DIR not in sys.path:
     sys.path.insert(0, _STAGE1_DIR)
 
-from step3_import_db import BOOK_KEY, get_book_id
-from step5_pronoun_rules import pos
-from step6_resolve_rules import resolve_rule
-from step7_chunking import chunk_paras
+from steps.step3_import_db import BOOK_KEY, get_book_id
+from steps.step5_pronoun_rules import pos
+from steps.step6_resolve_rules import resolve_rule
+from steps.step7_chunking import chunk_paras
 
 import prompt_template as PT
 
@@ -100,6 +100,33 @@ def scene_for(w, ch, para):
     return None
 
 
+def format_chars(w, ids):
+    """Định dạng khối <characters> từ danh sách CharacterId."""
+    persons, groups = [], []
+    for i in ids:
+        c = w["chars"][i]
+        if c["kind"] == "narrator":
+            continue
+        gender = GENDER_VI.get(c["gender"] or "", "?")
+        if c["kind"] == "group":
+            members = [n for n in parse_names(c["name"]) if n not in ("Group", "Crowd")]
+            groups.append(dict(name=c["name"], gender=gender,
+                               note=("gồm " + " + ".join(members)) if members else "nhóm người"))
+        else:
+            persons.append(dict(name=c["name"], gender=gender, note=c["style"] or None))
+    return persons + groups
+
+
+def match_glossary(w, text):
+    """Chỉ lấy các mục glossary xuất hiện trong đoạn văn bản text."""
+    gloss = []
+    for g in w["glossary"]:
+        if any(rx.search(text) for rx in g["rx"]):
+            gloss.append(dict(src=g["src"], vi=g["src"] if g["keep"] else g["tgt"],
+                              note="giữ nguyên" if g["keep"] else (g["note"] or None)))
+    return gloss
+
+
 # ---------------------------------------------------------------- TRÁI TIM: dựng ngữ cảnh một chunk
 def build_context(w, chunk):
     """Trả về (ctx, missing). missing = các khoá (speaker, listener, mode, state) chưa có rule."""
@@ -124,18 +151,7 @@ def build_context(w, chunk):
         if c["kind"] == "person" and word_rx(c["name"]).search(text):
             add(c["id"])
 
-    persons, groups = [], []
-    for i in ids:
-        c = w["chars"][i]
-        if c["kind"] == "narrator":
-            continue
-        gender = GENDER_VI.get(c["gender"] or "", "?")
-        if c["kind"] == "group":
-            members = [n for n in parse_names(c["name"]) if n not in ("Group", "Crowd")]
-            groups.append(dict(name=c["name"], gender=gender,
-                               note=("gồm " + " + ".join(members)) if members else "nhóm người"))
-        else:
-            persons.append(dict(name=c["name"], gender=gender, note=c["style"] or None))
+    chars_ctx = format_chars(w, ids)
 
     # 2) Xưng hô: (a) người dẫn truyện gọi từng nhân vật, (b) rule cho từng cặp nói chuyện trong chunk
     pron, seen, missing = [], set(), []
@@ -159,11 +175,7 @@ def build_context(w, chunk):
                          self=rule["self"], address=rule["address"], refer=rule["refer"]))
 
     # 3) Thuật ngữ: chỉ những mục xuất hiện trong chunk
-    gloss = []
-    for g in w["glossary"]:
-        if any(rx.search(text) for rx in g["rx"]):
-            gloss.append(dict(src=g["src"], vi=g["src"] if g["keep"] else g["tgt"],
-                              note="giữ nguyên" if g["keep"] else (g["note"] or None)))
+    gloss = match_glossary(w, text)
 
     # 4) Cảnh
     sc = scene_for(w, ch, first)
@@ -173,7 +185,7 @@ def build_context(w, chunk):
         if sc["summary"]:
             scene["summary"] = sc["summary"]
 
-    ctx = dict(style_guide=w["style_guide"], scene=scene, characters=persons + groups,
+    ctx = dict(style_guide=w["style_guide"], scene=scene, characters=chars_ctx,
                pronouns=pron, glossary=gloss, facts=[])
     return ctx, missing
 
@@ -202,7 +214,7 @@ def main():
     if not (args.show or args.stats):
         ap.error("chọn --show CHAPTER INDEX hoặc --stats")
 
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

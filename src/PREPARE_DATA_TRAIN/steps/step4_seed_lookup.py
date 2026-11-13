@@ -6,18 +6,34 @@ Chạy lại an toàn (idempotent). Dùng --dry-run để chạy thử rồi h�
 import argparse
 import csv
 import os
+import sys
 from collections import Counter
 
-from step3_import_db import BOOK_KEY, clean, get_book_id, one
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from steps.step1_read_excel import canon_char_label
+from steps.step3_import_db import BOOK_KEY, clean, get_book_id, one
 
 
 def read_csv(path):
-    """Đọc CSV (có hoặc không BOM), bỏ dòng trống, cắt khoảng trắng."""
+    """Đọc CSV (có hoặc không BOM), bỏ dòng trống, cắt khoảng trắng; chuẩn hóa tên nhóm có dấu phẩy theo bảng chữ cái."""
     if not os.path.exists(path):
         raise SystemExit(f"Không thấy file: {path}")
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = [{(k or "").strip(): (v or "").strip() for k, v in r.items()} for r in csv.DictReader(f)]
-    return [r for r in rows if any(r.values())]
+    out = []
+    for r in rows:
+        if not any(r.values()):
+            continue
+        for col in ("speaker", "listener"):
+            if col in r and "," in r[col]:
+                r[col] = canon_char_label(r[col])
+        if "name" in r and r.get("kind") == "group" and "," in r["name"]:
+            r["name"] = canon_char_label(r["name"])
+        out.append(r)
+    return out
 
 
 def upsert(cur, table, key, values):
@@ -50,6 +66,16 @@ def seed_characters(cur, book_id, rows):
             ReviewStatus="confirmed",
         )
         stat[upsert(cur, "Characters", {"BookId": book_id, "Name": r["name"]}, values)] += 1
+        # Đồng bộ cột aliases (nếu có) vào bảng dbo.CharacterAliases
+        raw_aliases = clean(r.get("aliases"))
+        if raw_aliases:
+            cid_row = one(cur, "SELECT CharacterId FROM dbo.Characters WHERE BookId = ? AND Name = ?",
+                          (book_id, r["name"]))
+            if cid_row:
+                cid = cid_row[0]
+                for al in [x.strip() for x in raw_aliases.replace(";", "|").split("|") if x.strip()]:
+                    upsert(cur, "CharacterAliases", {"CharacterId": cid, "AliasName": al},
+                           {"AliasType": "name_variant", "IsConfirmed": 1})
     # cảnh báo: nhân vật có trong DB (từ Excel) nhưng chưa có trong CSV
     in_csv = {r["name"] for r in rows}
     cur.execute("SELECT Name FROM dbo.Characters WHERE BookId = ?", (book_id,))
@@ -98,7 +124,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         out, missing = run(conn, args.seed_dir)

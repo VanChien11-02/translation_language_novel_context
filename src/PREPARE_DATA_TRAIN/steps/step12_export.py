@@ -23,13 +23,18 @@ import json
 import os
 import random
 import shutil
+import sys
 from collections import Counter, defaultdict
 
-from step3_import_db import BOOK_KEY, get_book_id
-from step7_chunking import chunk_paras
-from step9_context import PT, build_context, load_world, para_records
-from step10_unlabeled import para_records_unlabeled
-from step11_prev_examples import as_examples, blank, render_full
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from steps.step3_import_db import BOOK_KEY, get_book_id
+from steps.step7_chunking import chunk_paras
+from steps.step9_context import PT, build_context, load_world, para_records
+from steps.step10_unlabeled import para_records_unlabeled
+from steps.step11_prev_examples import as_examples, blank, render_full
 
 MID_MAX_PARAS, MID_MAX_CHARS = 5, 700      # chunk ngắn (giá trị của gói Stage 1)
 OFFSETS = (0, 2, 4)                        # lệch biên chunk để tăng dữ liệu
@@ -275,7 +280,7 @@ def main():
             raise SystemExit("Cần cài: pip install transformers")
         tok = AutoTokenizer.from_pretrained(args.tokenizer)
 
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

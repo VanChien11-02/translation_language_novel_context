@@ -20,12 +20,19 @@ Phạm vi xác định 'ai có mặt' (--scope):
   chapter : toàn bộ chương (Stage 3 có sẵn cả file chương nên vẫn không cần nhãn)"""
 import argparse
 import copy
+import os
 import re
+import sys
 from collections import Counter
 
-from step3_import_db import BOOK_KEY, get_book_id
-from step7_chunking import chunk_paras
-from step9_context import (GENDER_VI, NO_LISTENER, PT, load_world, parse_names, render, word_rx)
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from steps.step3_import_db import BOOK_KEY, get_book_id
+from steps.step7_chunking import chunk_paras
+from steps.step9_context import (NO_LISTENER, PT, format_chars, load_world, match_glossary,
+                                 parse_names, render, word_rx)
 
 MAX_PRON_LINES = 16          # giới hạn số dòng xưng hô trong một prompt (tránh prompt phình ra)
 GENERIC_GROUPS = ("Group", "Crowd")
@@ -61,17 +68,9 @@ def build_context_unlabeled(w, chunk, scope_text=""):
     order = {cid: n for n, cid in enumerate(ids)}
     idset = set(ids)
 
-    persons, groups = [], []
-    for cid in ids:
-        c = w["chars"][cid]
-        gender = GENDER_VI.get(c["gender"] or "", "?")
-        if c["kind"] == "group":
-            members = [n for n in parse_names(c["name"]) if n not in GENERIC_GROUPS]
-            groups.append(dict(name=c["name"], gender=gender, note="gồm " + " + ".join(members)))
-        else:
-            persons.append(dict(name=c["name"], gender=gender, note=c["style"] or None))
+    chars_ctx = format_chars(w, ids)
 
-        # Mỗi dòng có một khoá sắp xếp: dòng liên quan TRỰC TIẾP tới chunk (rel=0) đứng trước dòng chỉ liên quan
+    # Mỗi dòng có một khoá sắp xếp: dòng liên quan TRỰC TIẾP tới chunk (rel=0) đứng trước dòng chỉ liên quan
     # tới nhân vật được nhắc ở phần mang sang (rel=1). Nếu phải cắt bớt (MAX_PRON_LINES) thì cắt rel=1 trước.
     local = set(present_characters(w, text))               # có mặt NGAY TRONG chunk
     items = []
@@ -97,13 +96,9 @@ def build_context_unlabeled(w, chunk, scope_text=""):
     truncated = max(0, len(lines) - MAX_PRON_LINES)
     lines = lines[:MAX_PRON_LINES]
 
-    gloss = []                                             # thuật ngữ: giống kiểu có nhãn (chỉ dựa vào văn bản)
-    for g in w["glossary"]:
-        if any(rx.search(text) for rx in g["rx"]):
-            gloss.append(dict(src=g["src"], vi=g["src"] if g["keep"] else g["tgt"],
-                              note="giữ nguyên" if g["keep"] else (g["note"] or None)))
+    gloss = match_glossary(w, text)                        # thuật ngữ: giống kiểu có nhãn (chỉ dựa vào văn bản)
 
-    ctx = dict(style_guide=w["style_guide"], scene={}, characters=persons + groups,
+    ctx = dict(style_guide=w["style_guide"], scene={}, characters=chars_ctx,
                pronouns=lines, glossary=gloss, facts=[])
     return ctx, truncated
 
@@ -184,7 +179,7 @@ def main():
     if not (args.show or args.compare or args.stats):
         ap.error("chọn --compare, --show hoặc --stats")
 
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

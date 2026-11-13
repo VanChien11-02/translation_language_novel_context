@@ -1,10 +1,16 @@
 """Bước 6b: in nguyên văn (EN + bản dịch VI) của các đoạn đang THIẾU rule xưng hô,
 để bạn nhìn xem người dịch thực sự đã dùng đại từ gì rồi mới quyết định rule.
 Chỉ ĐỌC từ DB, không ghi gì."""
+import os
+import sys
 from collections import defaultdict
 
-from step3_import_db import BOOK_KEY, get_book_id
-from step6_resolve_rules import NEEDS_RULE, load_paragraphs, load_rules, resolve_rule
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from steps.step3_import_db import BOOK_KEY, get_book_id
+from steps.step6_resolve_rules import NEEDS_RULE, load_paragraphs, load_rules, resolve_rule
 
 MAX_LEN = 400     # cắt bớt đoạn quá dài cho dễ đọc
 
@@ -25,7 +31,7 @@ def missing_paragraphs(cur, book_id):
 
 
 def main():
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

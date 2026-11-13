@@ -18,10 +18,16 @@ python step8_scenes.py load scenes_to_fill.csv"""
 
 import argparse
 import csv
+import os
+import sys
 from collections import defaultdict
 
-from step3_import_db import BOOK_KEY, clean, get_book_id, one
-from step4_seed_lookup import read_csv
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _STAGE1_DIR not in sys.path:
+    sys.path.insert(0, _STAGE1_DIR)
+
+from steps.step3_import_db import BOOK_KEY, clean, get_book_id, one
+from steps.step4_seed_lookup import read_csv
 
 
 # ---------------------------------------------------------------- tính khung cảnh từ scene_break
@@ -153,7 +159,7 @@ def main():
     sub.add_parser("show")
     args = ap.parse_args()
 
-    from step2_check_db import get_conn
+    from steps.step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

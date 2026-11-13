@@ -1,0 +1,6 @@
+{
+  "extraPaths": [
+    "src/PREPARE_DATA_TRAIN",
+    "src/FINE-TUNE_MODEL"
+  ]
+}

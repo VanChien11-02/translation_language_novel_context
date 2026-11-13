@@ -6,9 +6,20 @@ from openpyxl import load_workbook
 MODES = ["speech", "thought", "narration", "system", "sfx"]
 STATES = ["normal", "worried", "hostile", "sarcastic", "panic", "regret", "pleading",
           "joking", "serious", "sad", "tired", "happy", "suffer", "chill",
-          "confused", "angry"]
+          "confused", "angry", "uncomfortable", "recall", "imagine", "write"]
 NEED_COLS = ["chapter", "para", "mode", "speaker", "listener", "state",
              "confirmed", "scene_break", "source_en", "target_vi"]
+
+
+def canon_char_label(v):
+    """Chuẩn hóa tên nhân vật/nhóm: nếu có dấu phẩy ('Wakamo, Saori') thì sắp xếp bảng chữ cái -> 'Saori, Wakamo'."""
+    if v is None:
+        return None
+    s = str(v).strip()
+    if not s or "," not in s:
+        return s
+    parts = sorted({p.strip() for p in s.split(",") if p.strip()}, key=lambda x: x.lower())
+    return ", ".join(parts)
 
 
 def read_rows(path, sheet="Annotate"):
@@ -24,6 +35,9 @@ def read_rows(path, sheet="Annotate"):
         d = dict(zip(header, values))
         if all(v in (None, "") for v in d.values()):
             continue                      # bỏ dòng trống
+        for col in ("speaker", "listener", "llm_speaker", "llm_listener"):
+            if col in d and d[col] is not None:
+                d[col] = canon_char_label(d[col])
         d["_row"] = excel_row             # nhớ số dòng để báo lỗi cho dễ tìm
         rows.append(d)
     return rows

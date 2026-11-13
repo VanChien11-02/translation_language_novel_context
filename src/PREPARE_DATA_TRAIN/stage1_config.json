@@ -1,7 +1,8 @@
 {
   "xlsx": [
     "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\annotation_sheet_annotated.xlsx",
-    "E:\\app\\translation_language_novel_context\\data\\chapters_3_4\\out\\annotation_sheet.xlsx"
+    "E:\\app\\translation_language_novel_context\\data\\chapters_3_4\\out\\annotation_sheet.xlsx",
+    "E:\\app\\translation_language_novel_context\\data\\chapters_5_10\\out\\annotation_sheet.xlsx"
   ],
   "seed_dir": "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\seed",
   "out_dir": "E:\\app\\translation_language_novel_context\\data\\export",
