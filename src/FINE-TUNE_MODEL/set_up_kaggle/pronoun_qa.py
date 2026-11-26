@@ -4,14 +4,15 @@ import re
 # Thứ tự quan trọng: cụm dài trước từ ngắn ("anh ta"/"cô ta" trước "anh"/"cô"/"ta", "đàn ông" trước "ông")
 PRON_RX = re.compile(
     r"(?<!\w)(chúng tôi|chúng em|chúng ta|bọn tôi|bọn em|hai em|các em|các cậu|"
-    r"anh ấy|anh ta|hắn ta|cô ấy|cô ta|em ấy|thầy ấy|ông ấy|ông ta|bà ấy|bà ta|đàn ông|cô gái|"
+    r"anh ấy|anh ta|anh hùng|hắn ta|cô ấy|cô ta|cô gái|cô bé|em ấy|thầy ấy|"
+    r"ông ấy|ông ta|ông bố|bà ấy|bà ta|đàn ông|người ta|bạn bè|"
     r"tôi|ta|tớ|em|thầy|anh|ngươi|cô(?! đơn)|ông|bạn|cậu|mày|tao|chàng|hắn)(?!\w)",
     re.I,
 )
 IGNORE = {
-    "chúng ta", "anh ấy", "anh ta", "hắn ta", "cô ấy", "cô ta",
-    "em ấy", "thầy ấy", "ông ấy", "ông ta", "bà ấy", "bà ta",
-    "đàn ông", "cô gái",
+    "chúng ta", "anh ấy", "anh ta", "anh hùng", "hắn ta", "cô ấy", "cô ta",
+    "cô gái", "cô bé", "em ấy", "thầy ấy", "ông ấy", "ông ta", "ông bố",
+    "bà ấy", "bà ta", "đàn ông", "người ta", "bạn bè",
 }  # đại từ ngôi 3 / danh từ ghép: không phải xưng hô trực tiếp
 FIRST = {"tôi", "ta", "tớ", "mình", "em", "thầy", "chúng tôi", "chúng em", "bọn tôi", "bọn em", "tao"}
 SECOND = {"ngươi", "anh", "thầy", "bạn", "cậu", "các cậu", "mày", "ông", "cô", "hai em", "các em", "em", "chàng"}
