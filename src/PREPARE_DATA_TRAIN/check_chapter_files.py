@@ -18,8 +18,55 @@ LOOKS_SRC = re.compile(r"^[#\s]*Chapter\b", re.I)
 LOOKS_TGT = re.compile(r"^[#\s]*Chương\b", re.I)
 SEP = re.compile(r"^(\*\s*){3}$|^[-_=]{3,}$")
 JUNK = re.compile(r"^[+\-_=~\s]*$")
-SUSPECT = re.compile(r"https?://|wattpad|author'?s? note|\bA/N\b|translator|\bTL note|ghi chú của (tác giả|dịch giả)|"
-                     r"\bvote\b|\bcomment\b|next chapter|chương (sau|tiếp)", re.I)
+NOTE_BLOCK_HEAD = re.compile(
+    r"^[-*~=_\s]*(?:author['’]?s?\s*notes?|translator['’]?s?\s*notes?|tl\s*notes?|t/n|a/n|"
+    r"ghi chú(?:\s+của\s+(?:tác giả|dịch giả))?)\s*[:\-*~=_\s]*$",
+    re.I,
+)
+NOTE_PARA = re.compile(
+    r"^(?:"
+    r"[\(\[\*]*\s*(?:tl(?:\s+(?:eng|viet|vi|en|note|notes))?|t/n|a/n|"
+    r"translator['’]?s?\s*notes?|author['’]?s?\s*notes?|"
+    r"ghi chú(?:\s+của\s+(?:tác giả|dịch giả))?)\s*[:\-].*"
+    r"|https?://\S+\s*\)?"
+    r")$",
+    re.I,
+)
+INLINE_NOTE_START = re.compile(
+    r"\(\s*\*?\s*(?:tl(?:\s+(?:eng|viet|vi|en|note|notes))?|t/n|a/n|"
+    r"translator['’]?s?\s*notes?|author['’]?s?\s*notes?|"
+    r"ghi chú(?:\s+của\s+(?:tác giả|dịch giả))?)\s*[:\-]",
+    re.I,
+)
+SUSPECT = re.compile(r"https?://|wattpad|patreon|ko-fi|discord\.gg", re.I)
+
+
+def strip_inline_notes(p):
+    """Cắt bỏ cụm chú thích (TL: ...), (*TL: ...), (A/N: ...) nằm trong đoạn văn."""
+    changed = False
+    while True:
+        m = INLINE_NOTE_START.search(p)
+        if not m:
+            break
+        changed = True
+        note_head = p[m.start():m.end() + 5]
+        has_star = "*" in note_head
+        if p.rstrip().endswith(")"):
+            p = p[:m.start()].rstrip()
+        else:
+            depth, end_idx = 0, len(p) - 1
+            for k in range(m.start(), len(p)):
+                if p[k] == "(":
+                    depth += 1
+                elif p[k] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end_idx = k
+                        break
+            p = (p[:m.start()].rstrip() + " " + p[end_idx + 1:].lstrip()).strip()
+        if has_star:
+            p = re.sub(r"(?<=\w)\*(?=[\"'”’\s,.!?]|$)", "", p)
+    return p, changed
 
 
 def read_paras(path):
@@ -41,13 +88,16 @@ def read_paras(path):
 
 def split(paras, head_re, looks_re):
     chapters, cur, ignored, odd = {}, None, [], []
+    in_note_block, in_unclosed_note = False, False
     for p in paras:
         m = head_re.match(p)
         if m:
             cur = int(m.group(1))
             if cur in chapters:
                 odd.append(f"chương {cur} xuất hiện hai lần")
-            chapters[cur] = dict(title=m.group(2), paras=[], sep=0, junk=0, suspect=[])
+            chapters[cur] = dict(title=m.group(2), paras=[], sep=0, junk=0, note_drop=0, note_inline=0, suspect=[])
+            in_note_block = False
+            in_unclosed_note = False
             continue
         if looks_re.match(p) and len(p) < 120:
             odd.append(f"dòng giống tiêu đề nhưng KHÔNG khớp định dạng: {p[:80]!r}")
@@ -56,9 +106,34 @@ def split(paras, head_re, looks_re):
             continue
         if SEP.match(p):
             chapters[cur]["sep"] += 1
+            in_note_block = False
+            in_unclosed_note = False
             continue
         if JUNK.match(p):
             chapters[cur]["junk"] += 1
+            continue
+        if in_note_block:
+            chapters[cur]["note_drop"] += 1
+            continue
+        if NOTE_BLOCK_HEAD.match(p):
+            in_note_block = True
+            chapters[cur]["note_drop"] += 1
+            continue
+        if in_unclosed_note:
+            in_unclosed_note = False
+            if p.rstrip().endswith(")") or NOTE_PARA.match(p):
+                chapters[cur]["note_drop"] += 1
+                continue
+        if NOTE_PARA.match(p):
+            if p.lstrip().startswith("(") and not p.rstrip().endswith(")"):
+                in_unclosed_note = True
+            chapters[cur]["note_drop"] += 1
+            continue
+        p, note_chg = strip_inline_notes(p)
+        if note_chg:
+            chapters[cur]["note_inline"] += 1
+        if not p:
+            chapters[cur]["note_drop"] += 1
             continue
         chapters[cur]["paras"].append(p)
         if SUSPECT.search(p):
@@ -130,6 +205,10 @@ def main():
                 warns.append(f"{side} chương {ch}: dòng nghi là rác/ghi chú: {s!r}")
 
     for name, d in (("EN", en), ("VI", vi)):
+        ndrop = sum(c["note_drop"] for c in d.values())
+        ninline = sum(c["note_inline"] for c in d.values())
+        if ndrop or ninline:
+            infos.append(f"{name}: đã tự động lọc {ndrop} đoạn ghi chú/URL rời và {ninline} chú thích (TL: ...) trong câu")
         allp = [p for c in d.values() for p in c["paras"]]
         straight = sum(p.count('"') for p in allp)
         curly = sum(p.count("“") + p.count("”") for p in allp)

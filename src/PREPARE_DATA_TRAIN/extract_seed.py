@@ -4,6 +4,9 @@ và đề xuất (hoặc nối vào) characters.csv / glossary.csv.
 Chạy thử (chỉ lọc ứng viên bằng Python, không tốn API, không cần cài google-genai):
   python extract_seed.py --en source_en.txt --seed-dir ...\seed --offline
 
+Chỉ quét một khoảng chương trong file lớn (vd 51-70 hoặc 51,55,60-70):
+  python extract_seed.py --en chapter_1_100_en.txt --vi chuong_1_100_vi.txt --seed-dir ...\seed --chapters 51-70
+
 Chạy thử với Gemini (chỉ gửi các đoạn đã lọc, chưa sửa CSV):
   python extract_seed.py --en source_en.txt --vi target_vi.txt --seed-dir ...\seed
 
@@ -33,6 +36,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from check_chapter_files import CH_SRC, CH_TGT, LOOKS_SRC, LOOKS_TGT, read_paras, split
+from slice_chapters import parse_chapters
 from steps.step4_seed_lookup import read_csv
 
 STOP = {
@@ -299,6 +303,7 @@ def main():
     ap.add_argument("--en", required=True)
     ap.add_argument("--vi", help="tuỳ chọn: bản dịch tiếng Việt nếu đã có")
     ap.add_argument("--seed-dir", required=True)
+    ap.add_argument("--chapters", help="lọc chương cần quét, vd 51-70 hoặc 51,55,60-70 (mặc định: toàn bộ)")
     # ap.add_argument("--model", default="gemini-2.5-flash")
     ap.add_argument("--model", default="gemini-3.1-flash-lite")
     ap.add_argument("--with-glossary", action="store_true")
@@ -325,10 +330,29 @@ def main():
     if not en_ch:
         raise SystemExit("Không tìm thấy chương nào trong file EN. Hãy chạy check_chapter_files.py để kiểm tra tiêu đề.")
 
+    wanted = None
+    if a.chapters:
+        try:
+            wanted = parse_chapters(a.chapters)
+        except ValueError as e:
+            raise SystemExit(f"LỖI --chapters: {e}")
+        en_ch = {ch: data for ch, data in en_ch.items() if ch in wanted}
+        if not en_ch:
+            raise SystemExit(f"Không có chương nào khớp --chapters {a.chapters} trong file EN.")
+        kept = sorted(en_ch)
+        missing_en = sorted(wanted - set(kept))
+        print(f"Lọc chương (--chapters {a.chapters}): {len(kept)} chương (Ch.{kept[0]}..Ch.{kept[-1]})"
+              + (f"; thiếu trong EN: {missing_en}" if missing_en else ""))
+
     vi_ch = {}
     if a.vi:
         vi_p, _ = read_paras(a.vi)
         vi_ch, _, _ = split(vi_p, CH_TGT, LOOKS_TGT)
+        if wanted is not None:
+            vi_ch = {ch: data for ch, data in vi_ch.items() if ch in wanted}
+            missing_vi = sorted(set(en_ch) - set(vi_ch))
+            if missing_vi:
+                print(f"! Cảnh báo: thiếu bản dịch VI cho các chương {missing_vi}")
 
     all_en = "\n".join(p for c in en_ch.values() for p in c["paras"])
     known_all = [r["name"] for r in old_chars] + [r["source"] for r in old_gloss]

@@ -24,7 +24,16 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
-from check_chapter_files import CH_SRC, CH_TGT, JUNK, SEP, read_paras as _read_paras_with_stats
+from check_chapter_files import (
+    CH_SRC,
+    CH_TGT,
+    JUNK,
+    NOTE_BLOCK_HEAD,
+    NOTE_PARA,
+    SEP,
+    read_paras as _read_paras_with_stats,
+    strip_inline_notes,
+)
 from steps.step1_read_excel import MODES, STATES
 from steps.step3_import_db import BOOK_KEY
 
@@ -66,6 +75,7 @@ FLAG_PATTERNS = [
     (re.compile(r"(?<!\w)bạn(?!\w)"), "'bạn' -> xem lại (Plana/Arona nói với Sensei dùng 'thầy')"),
 ]
 
+
 # ----------------------------------------------------------------- ĐỌC FILE
 def read_paras(path):
     """Đọc file .txt và tách thành danh sách đoạn văn (đã chuẩn hóa NFC)."""
@@ -74,7 +84,9 @@ def read_paras(path):
 
 def norm_src(p):
     p = p.replace("“", '"').replace("”", '"').replace("’", "'").replace("‘", "'")
-    return re.sub(r"\s+", " ", p).strip()
+    p = re.sub(r"\s+", " ", p).strip()
+    p, _ = strip_inline_notes(p)
+    return p
 
 
 def curly_quotes(p):
@@ -92,21 +104,40 @@ def curly_quotes(p):
 def split_chapters(paras, heading_re, drop_junk=True):
     """-> (chapters: {num: {'title','paras':[(text, scene_break_before)]}}, ignored_before_first)"""
     chapters, cur, ignored, brk = {}, None, [], False
+    in_note_block, in_unclosed_note = False, False
     for p in paras:
+        if not p:
+            continue
         m = heading_re.match(p)
         if m:
             cur = int(m.group(1))
             chapters[cur] = {"title": m.group(2).strip(), "paras": []}
             brk = False
+            in_note_block = False
+            in_unclosed_note = False
             continue
         if cur is None:
             ignored.append(p)
             continue
         if SEP.match(p):
             brk = True
+            in_note_block = False
+            in_unclosed_note = False
             continue
-        if drop_junk and JUNK.match(p):
-            continue
+        if drop_junk:
+            if JUNK.match(p) or in_note_block:
+                continue
+            if NOTE_BLOCK_HEAD.match(p):
+                in_note_block = True
+                continue
+            if in_unclosed_note:
+                in_unclosed_note = False
+                if p.rstrip().endswith(")") or NOTE_PARA.match(p):
+                    continue
+            if NOTE_PARA.match(p):
+                if p.lstrip().startswith("(") and not p.rstrip().endswith(")"):
+                    in_unclosed_note = True
+                continue
         chapters[cur]["paras"].append((p, brk))
         brk = False
     return chapters, ignored
@@ -220,6 +251,12 @@ def conf_of(score):
 # ----------------------------------------------------------------- CHUẨN HÓA BẢN DỊCH
 def clean_target(p):
     flags = []
+    p, note_removed = strip_inline_notes(p)
+    if re.search(r"https?://\S+", p):
+        p = re.sub(r"\s*https?://\S+", "", p).strip()
+        note_removed = True
+    if note_removed:
+        flags.append("tl_note_removed")
     for rx, rep in AUTO_FIXES:
         if rx.search(p):
             p = rx.sub(rep, p)
