@@ -15,20 +15,14 @@ Dùng thử:
   python step11_prev_examples.py --show 2 4 --no-prev --no-examples
   python step11_prev_examples.py --stats"""
 import argparse
-import os
-import sys
 from bisect import bisect_left
 from collections import Counter
 
-_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if _STAGE1_DIR not in sys.path:
-    sys.path.insert(0, _STAGE1_DIR)
-
-from steps.step3_import_db import BOOK_KEY, get_book_id
-from steps.step7_chunking import chunk_paras
-from steps.step9_context import PT, build_context, load_world, para_records
-from steps.step10_unlabeled import (SCOPES, build_context_unlabeled, leaks_labels, para_records_unlabeled,
-                                    present_characters, scope_texts, scrubbed)
+from step3_import_db import BOOK_KEY, get_book_id
+from step7_chunking import chunk_paras
+from step9_context import PT, build_context, load_world, para_records
+from step10_unlabeled import (SCOPES, build_context_unlabeled, leaks_labels, para_records_unlabeled,
+                              present_characters, scope_texts, scrubbed)
 
 PREV_COUNT = 2         # số đoạn trước chunk đưa vào <prev>
 MAX_EXAMPLES = 2
@@ -39,6 +33,12 @@ DEFAULT_SCOPE = "chapter"  # phạm vi 'ai có mặt' cho kiểu không nhãn (c
 
 def blank(t):
     return t is None or not str(t).strip()
+
+
+def prev_ok(p):
+    """Đoạn có dùng làm <prev> được không: có bản dịch, không phải đoạn '(gộp ...)', không căn kém (low/none).
+    Đoạn từ chương nhập bằng step13 có p['align']; chương gán nhãn tay thì align = None và luôn được chấp nhận."""
+    return not blank(p["target"]) and not str(p["target"]).startswith("(gộp") and p.get("align") not in ("low", "none")
 
 
 # ---------------------------------------------------------------- <prev>
@@ -55,7 +55,7 @@ def build_prev(w, chunk, ignore_breaks=False):
             break
         j -= 1
     got.reverse()
-    if not got or any(blank(p["target"]) for p in got):
+    if not got or not all(prev_ok(p) for p in got):
         return None
     return {"source": [p["source"] for p in got], "target": [p["target"] for p in got]}
 
@@ -140,7 +140,7 @@ def render_full(w, chunk, labeled=True, with_target=False, scope_text="", use_pr
         ex = pick_examples_labeled(w, chunk) if use_examples else []
     else:
         ctx, _ = build_context_unlabeled(w, chunk, scope_text)
-        paras = para_records_unlabeled(chunk)
+        paras = para_records_unlabeled(chunk, w)
         ex = pick_examples_unlabeled(w, chunk, scope_text) if use_examples else []
     prev = build_prev(w, chunk, ignore_breaks=not labeled) if use_prev else None
     target = [p["target"] or "" for p in chunk] if with_target else None
@@ -169,7 +169,7 @@ def main():
     if not (args.show or args.stats):
         ap.error("chọn --show CHAPTER INDEX hoặc --stats")
 
-    from steps.step2_check_db import get_conn
+    from step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

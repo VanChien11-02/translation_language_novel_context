@@ -22,11 +22,16 @@ from collections import Counter, defaultdict
 _STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _STAGE1_DIR not in sys.path:
     sys.path.insert(0, _STAGE1_DIR)
+# src/shared = bản chuẩn của các file dùng chung (prompt_template, pronoun_qa, para_mode...). Đứng TRƯỚC thư mục Stage 1
+# để mọi bước dùng đúng bản chuẩn, không phụ thuộc các bản sao rải rác.
+_SHARED_DIR = os.path.abspath(os.path.join(_STAGE1_DIR, "..", "shared"))
+if os.path.isdir(_SHARED_DIR) and _SHARED_DIR not in sys.path:
+    sys.path.insert(0, _SHARED_DIR)
 
-from steps.step3_import_db import BOOK_KEY, get_book_id
-from steps.step5_pronoun_rules import pos
-from steps.step6_resolve_rules import resolve_rule
-from steps.step7_chunking import chunk_paras
+from step3_import_db import BOOK_KEY, get_book_id
+from step5_pronoun_rules import pos
+from step6_resolve_rules import resolve_rule
+from step7_chunking import chunk_paras
 
 import prompt_template as PT
 
@@ -82,14 +87,14 @@ def load_world(cur, book_id):
         w["scenes"][ch].append(dict(start=st, end=en, location=loc, time=tm, mood=mood, summary=summ))
 
     cur.execute("SELECT p.ChapterNumber, p.ParaIndex, p.SourceEN, p.TargetVI, p.Mode, p.SpeakerId, p.ListenerId, "
-                "p.SceneState, p.SceneBreak, p.IsConfirmed FROM dbo.ChapterParagraphs p "
+                "p.SceneState, p.SceneBreak, p.IsConfirmed, p.AlignConf, p.Flags FROM dbo.ChapterParagraphs p "
                 "WHERE p.BookId = ? ORDER BY p.ChapterNumber, p.ParaIndex", (book_id,))
     w["paras"] = defaultdict(list)
-    for ch, para, src, tgt, mode, spk, lst, state, brk, conf in cur.fetchall():
+    for ch, para, src, tgt, mode, spk, lst, state, brk, conf, align, flags in cur.fetchall():
         name = lambda i: w["chars"][i]["name"] if i in w["chars"] else None
         w["paras"][ch].append(dict(chapter=ch, para=para, source=src or "", target=tgt, mode=mode, spk_id=spk,
                                    lst_id=lst, spk=name(spk), lst=name(lst), state=state, brk=bool(brk),
-                                   conf=bool(conf), pos=pos(ch, para)))
+                                   conf=bool(conf), align=align, flags=flags or "", pos=pos(ch, para)))
     return w
 
 
@@ -98,33 +103,6 @@ def scene_for(w, ch, para):
         if sc["start"] <= para and (sc["end"] is None or para < sc["end"]):
             return sc
     return None
-
-
-def format_chars(w, ids):
-    """Định dạng khối <characters> từ danh sách CharacterId."""
-    persons, groups = [], []
-    for i in ids:
-        c = w["chars"][i]
-        if c["kind"] == "narrator":
-            continue
-        gender = GENDER_VI.get(c["gender"] or "", "?")
-        if c["kind"] == "group":
-            members = [n for n in parse_names(c["name"]) if n not in ("Group", "Crowd")]
-            groups.append(dict(name=c["name"], gender=gender,
-                               note=("gồm " + " + ".join(members)) if members else "nhóm người"))
-        else:
-            persons.append(dict(name=c["name"], gender=gender, note=c["style"] or None))
-    return persons + groups
-
-
-def match_glossary(w, text):
-    """Chỉ lấy các mục glossary xuất hiện trong đoạn văn bản text."""
-    gloss = []
-    for g in w["glossary"]:
-        if any(rx.search(text) for rx in g["rx"]):
-            gloss.append(dict(src=g["src"], vi=g["src"] if g["keep"] else g["tgt"],
-                              note="giữ nguyên" if g["keep"] else (g["note"] or None)))
-    return gloss
 
 
 # ---------------------------------------------------------------- TRÁI TIM: dựng ngữ cảnh một chunk
@@ -151,7 +129,18 @@ def build_context(w, chunk):
         if c["kind"] == "person" and word_rx(c["name"]).search(text):
             add(c["id"])
 
-    chars_ctx = format_chars(w, ids)
+    persons, groups = [], []
+    for i in ids:
+        c = w["chars"][i]
+        if c["kind"] == "narrator":
+            continue
+        gender = GENDER_VI.get(c["gender"] or "", "?")
+        if c["kind"] == "group":
+            members = [n for n in parse_names(c["name"]) if n not in ("Group", "Crowd")]
+            groups.append(dict(name=c["name"], gender=gender,
+                               note=("gồm " + " + ".join(members)) if members else "nhóm người"))
+        else:
+            persons.append(dict(name=c["name"], gender=gender, note=c["style"] or None))
 
     # 2) Xưng hô: (a) người dẫn truyện gọi từng nhân vật, (b) rule cho từng cặp nói chuyện trong chunk
     pron, seen, missing = [], set(), []
@@ -175,7 +164,11 @@ def build_context(w, chunk):
                          self=rule["self"], address=rule["address"], refer=rule["refer"]))
 
     # 3) Thuật ngữ: chỉ những mục xuất hiện trong chunk
-    gloss = match_glossary(w, text)
+    gloss = []
+    for g in w["glossary"]:
+        if any(rx.search(text) for rx in g["rx"]):
+            gloss.append(dict(src=g["src"], vi=g["src"] if g["keep"] else g["tgt"],
+                              note="giữ nguyên" if g["keep"] else (g["note"] or None)))
 
     # 4) Cảnh
     sc = scene_for(w, ch, first)
@@ -185,7 +178,7 @@ def build_context(w, chunk):
         if sc["summary"]:
             scene["summary"] = sc["summary"]
 
-    ctx = dict(style_guide=w["style_guide"], scene=scene, characters=chars_ctx,
+    ctx = dict(style_guide=w["style_guide"], scene=scene, characters=persons + groups,
                pronouns=pron, glossary=gloss, facts=[])
     return ctx, missing
 
@@ -214,7 +207,7 @@ def main():
     if not (args.show or args.stats):
         ap.error("chọn --show CHAPTER INDEX hoặc --stats")
 
-    from steps.step2_check_db import get_conn
+    from step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()

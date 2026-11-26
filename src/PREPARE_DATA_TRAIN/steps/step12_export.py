@@ -23,23 +23,40 @@ import json
 import os
 import random
 import shutil
-import sys
 from collections import Counter, defaultdict
+from dataclasses import asdict, dataclass, replace
 
-_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-if _STAGE1_DIR not in sys.path:
-    sys.path.insert(0, _STAGE1_DIR)
-
-from steps.step3_import_db import BOOK_KEY, get_book_id
-from steps.step7_chunking import chunk_paras
-from steps.step9_context import PT, build_context, load_world, para_records
-from steps.step10_unlabeled import para_records_unlabeled
-from steps.step11_prev_examples import as_examples, blank, render_full
+from step3_import_db import BOOK_KEY, get_book_id
+from step7_chunking import chunk_paras
+from step9_context import PT, build_context, load_world, para_records
+import para_mode as PM
+import step10_unlabeled as S10
+from step10_unlabeled import para_records_unlabeled
+from step11_prev_examples import as_examples, blank, render_full
 
 MID_MAX_PARAS, MID_MAX_CHARS = 5, 700      # chunk ngắn (giá trị của gói Stage 1)
 OFFSETS = (0, 2, 4)                        # lệch biên chunk để tăng dữ liệu
 PREV_PROB, EXAMPLES_PROB = 0.7, 0.5        # tỷ lệ mẫu TRAIN có <prev> / <examples>
 SEED = 13
+
+
+@dataclass(frozen=True)
+class AutoPolicy:
+    """Bộ lọc cho chương KHÔNG NHÃN nhập bằng step13 (chương nào MỌI đoạn đều IsConfirmed = 0).
+    max_low     : số đoạn căn 'low'/'none' tối đa trong một chunk (vượt thì bỏ chunk)
+    drop_flags  : chunk có đoạn mang cờ này (trong cột Flags) bị bỏ
+    len_ratio   : khoảng cho phép của (ký tự VI / ký tự EN) trên cả chunk
+    balanced_quotes_ok : cờ unbalanced_quotes được tính theo TỪNG đoạn nên lời thoại kéo dài qua nhiều đoạn (mở “ ở đoạn này,
+                  đóng ” ở đoạn sau) bị cờ oan. True: nếu ngoặc kép của CẢ chunk cân bằng đúng thứ tự thì bỏ qua cờ đó
+    offsets     : các độ lệch biên chunk (chương gán nhãn tay dùng OFFSETS; chương không nhãn chỉ cần 1 để giữ dữ liệu gọn)"""
+    max_low: int = 1
+    drop_flags: tuple = ("unbalanced_quotes",)
+    len_ratio: tuple = (0.6, 2.0)
+    offsets: tuple = (0,)
+    balanced_quotes_ok: bool = True
+
+
+AUTO = AutoPolicy()
 
 
 def sha(text):
@@ -91,32 +108,83 @@ def strip_breaks(paras):
 
 
 # ---------------------------------------------------------------- kế hoạch cắt chunk
-def plan_entries(segments, styles, offsets, rng, with_mid):
-    """segments: [(chương, [đoạn])]. Trả về [(style, granularity, chunk)]."""
+def is_auto_chapter(paras):
+    """Chương không nhãn: có đoạn và KHÔNG đoạn nào đã xác nhận nhãn."""
+    return bool(paras) and not any(p["conf"] for p in paras)
+
+
+def plan_entries(segments, styles, offsets, rng, with_mid, auto_chapters=frozenset(), auto_offsets=AUTO.offsets):
+    """segments: [(chương, [đoạn])]. Trả về [(style, granularity, chunk)].
+    Chương không nhãn (auto_chapters) chỉ có kiểu 'unlabeled' và dùng auto_offsets.
+    Hai nhóm (chương gán nhãn tay / chương không nhãn) được lập kế hoạch RIÊNG, nhóm gán nhãn tay đi trước, kể cả phần
+    chunk 'mid' rút ngẫu nhiên: nhờ vậy thêm hay bớt chương không nhãn KHÔNG làm đổi mẫu của các chương gán nhãn tay
+    (trước đây mid được rút chung nên các chương cũ bị 'loãng' khi thêm chương mới)."""
     entries = []
+    hand = [(ch, ps) for ch, ps in segments if ch not in auto_chapters]
+    auto = [(ch, ps) for ch, ps in segments if ch in auto_chapters]
     for style in styles:
         prep = (lambda ps: ps) if style == "labeled" else strip_breaks
-        full = []
-        for ch, paras in segments:
-            for off in offsets:
-                full += [(style, "chunk", c) for c in chunk_paras(prep(paras), offset=off)]
-        entries += full
-        if with_mid:
-            mids = []
-            for ch, paras in segments:
-                mids += chunk_paras(prep(paras), MID_MAX_PARAS, MID_MAX_CHARS, 0)
-            rng.shuffle(mids)
-            entries += [(style, "mid", c) for c in mids[:round(len(full) * 25 / 60)]]
+        for group, offs in ((hand, offsets), (auto, auto_offsets)):
+            if style == "labeled" and group is auto:
+                continue
+            full = []
+            for ch, paras in group:
+                for off in offs:
+                    full += [(style, "chunk", c) for c in chunk_paras(prep(paras), offset=off)]
+            entries += full
+            if with_mid:
+                mids = []
+                for ch, paras in group:
+                    mids += chunk_paras(prep(paras), MID_MAX_PARAS, MID_MAX_CHARS, 0)
+                rng.shuffle(mids)
+                entries += [(style, "mid", c) for c in mids[:round(len(full) * 25 / 60)]]
     return entries
 
 
-def usable(chunk):
-    if not all(p["conf"] for p in chunk):
+def quotes_balanced(chunk):
+    """Ngoặc kép “ ” của cả chunk có cân bằng và đúng thứ tự (không đóng trước khi mở) không."""
+    depth = 0
+    for p in chunk:
+        for c in str(p.get("target") or ""):
+            if c == "“":
+                depth += 1
+            elif c == "”":
+                depth -= 1
+                if depth < 0:
+                    return False
+    return depth == 0
+
+
+def auto_problem(chunk, policy=AUTO):
+    """Lý do bỏ một chunk của chương không nhãn (căn kém, cờ chất lượng, tỷ lệ độ dài), hoặc None."""
+    if sum(1 for p in chunk if p.get("align") in ("low", "none")) > policy.max_low:
+        return "căn đoạn kém"
+    balanced = policy.balanced_quotes_ok and quotes_balanced(chunk)
+    for p in chunk:
+        fl = str(p.get("flags") or "")
+        if any(f in fl and not (f == "unbalanced_quotes" and balanced) for f in policy.drop_flags):
+            return "cờ chất lượng bản dịch"
+    src = sum(len(p.get("source") or "") for p in chunk)
+    tgt = sum(len(str(p.get("target") or "")) for p in chunk)
+    lo, hi = policy.len_ratio
+    if src and not (lo <= tgt / src <= hi):
+        return "tỷ lệ độ dài lệch"
+    return None
+
+
+def usable(chunk, style="labeled", policy=AUTO):
+    """None nếu chunk dùng được cho kiểu `style`, ngược lại là lý do bỏ qua.
+    labeled  : cần IsConfirmed = 1 trên MỌI đoạn (nhãn là một phần của prompt).
+    unlabeled: prompt không dùng nhãn nên KHÔNG đòi IsConfirmed; chỉ cần có bản dịch và không bị gộp.
+               Nếu chunk có đoạn chưa xác nhận (chương nhập bằng step13) thì áp thêm bộ lọc chất lượng căn auto_problem()."""
+    if style == "labeled" and not all(p["conf"] for p in chunk):
         return "chưa confirmed"
     if any(blank(p["target"]) for p in chunk):
         return "thiếu bản dịch"
     if any(str(p["target"]).startswith("(gộp") for p in chunk):
         return "đoạn dịch bị gộp"
+    if style == "unlabeled" and not all(p["conf"] for p in chunk):
+        return auto_problem(chunk, policy)
     return None
 
 
@@ -133,7 +201,7 @@ def make_record(w, chunk, style, gran, split, rng, prev_prob, ex_prob, scope):
     labeled = style == "labeled"
     use_prev, use_ex = rng.random() < prev_prob, rng.random() < ex_prob
     msgs, ctx, extra = render_full(w, chunk, labeled, True, chapter_scope_text(w, chunk, scope), use_prev, use_ex)
-    paras = para_records(chunk) if labeled else para_records_unlabeled(chunk)
+    paras = para_records(chunk) if labeled else para_records_unlabeled(chunk, w)
     prev, ex = extra["prev"], as_examples(extra["examples"])
     assert msgs[1]["content"] == PT.render_user(ctx, paras, prev, ex), "prompt dựng khác template"
     rec = {"template_version": PT.TEMPLATE_VERSION, "book": BOOK_KEY, "chapter": chunk[0]["chapter"],
@@ -147,24 +215,36 @@ def make_record(w, chunk, style, gran, split, rng, prev_prob, ex_prob, scope):
     return rec, extra, missing
 
 
-def build_all(w, val, styles, scope):
+def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled_val=False):
     rng = random.Random(SEED)
     wt = train_world(w, val)
+    missing_val = sorted(ch for ch in val if ch not in w["paras"])
+    if missing_val:
+        raise ValueError(f"chương val {missing_val} chưa có trong DB (đã nhập bằng step13 / stage1 prepare chưa?)")
+    all_auto = {ch for ch, ps in w["paras"].items() if is_auto_chapter(ps)}
+    bad_val = sorted(ch for ch in val if ch in all_auto)
+    if bad_val and not allow_unlabeled_val:
+        raise ValueError(f"chương val {bad_val} chưa có nhãn (không có IsConfirmed): val phải nằm trong chương đã gán nhãn "
+                         f"(hoặc thêm --allow-unlabeled-val)")
+    auto = all_auto if use_auto else set()
     train_segs, val_segs = [], []
     for ch in sorted(w["paras"]):
-        for is_val, paras in split_segments(wt["paras"][ch], val, ch):      # đoạn train lấy từ wt (đã che đoạn val)
-            if not is_val:
-                train_segs.append((ch, paras))
+        if not (ch in all_auto and not use_auto):                           # --no-auto chỉ loại chương không nhãn khỏi TRAIN
+            for is_val, paras in split_segments(wt["paras"][ch], val, ch):  # đoạn train lấy từ wt (đã che đoạn val)
+                if not is_val:
+                    train_segs.append((ch, paras))
         for is_val, paras in split_segments(w["paras"][ch], val, ch):       # đoạn val lấy từ w (đủ bản dịch)
             if is_val:
                 val_segs.append((ch, paras))
 
-    plans = [("train", wt, plan_entries(train_segs, styles, OFFSETS, rng, True), PREV_PROB, EXAMPLES_PROB)]
+    plans = [("train", wt, plan_entries(train_segs, styles, OFFSETS, rng, True, auto, policy.offsets),
+              PREV_PROB, EXAMPLES_PROB)]
     plans.append(("val", w, plan_entries(val_segs, ("unlabeled",), (0,), rng, False), 1.0, 1.0))
-    plans.append(("val_labeled", w, plan_entries(val_segs, ("labeled",), (0,), rng, False), 1.0, 1.0))
+    plans.append(("val_labeled", w, plan_entries(val_segs, ("labeled",), (0,), rng, False, all_auto), 1.0, 1.0))
 
     out = {"train": [], "val": [], "val_labeled": []}
-    stats = dict(skipped=Counter(), missing=Counter(), overlap=0, example_leak=0)
+    stats = dict(skipped=Counter(), missing=Counter(), overlap=0, example_leak=0, auto_chapters=sorted(auto),
+                 unlabeled_only=Counter(), quotes_rescued=Counter(), unlabeled_val=bad_val)
     for split, world, entries, pp, ep in plans:
         seen = set()
         for style, gran, chunk in entries:
@@ -172,7 +252,7 @@ def build_all(w, val, styles, scope):
             if key in seen:
                 stats["skipped"]["trùng"] += 1
                 continue
-            why = usable(chunk)
+            why = usable(chunk, style, policy)
             if why:
                 stats["skipped"][why] += 1
                 continue
@@ -187,6 +267,10 @@ def build_all(w, val, styles, scope):
                 stats["overlap"] += not all(in_val(val, ch, p) for p in span)
             for m in missing:
                 stats["missing"][m] += 1
+            if style == "unlabeled" and not all(p["conf"] for p in chunk):
+                stats["unlabeled_only"][split] += 1                       # mẫu từ chunk chưa gán nhãn tay
+                if any("unbalanced_quotes" in str(p.get("flags") or "") for p in chunk):
+                    stats["quotes_rescued"][split] += 1                   # có đoạn bị cờ ngoặc kép nhưng cả chunk cân bằng -> giữ
             out[split].append(rec)
     return out, stats
 
@@ -212,6 +296,20 @@ def summarize(out, stats, tok, val_spec):
             rep.append(f"- {split}: theo kiểu " + ", ".join(f"{k}={v}" for k, v in sorted(Counter(r["style"] for r in rs).items()))
                        + " | theo mức " + ", ".join(f"{k}={v}" for k, v in sorted(Counter(r["granularity"] for r in rs).items()))
                        + f" | có prev {sum(1 for r in rs if r['prev'])}, có examples {sum(1 for r in rs if r['examples'])}")
+    auto, uo = set(stats.get("auto_chapters", ())), stats.get("unlabeled_only") or {}
+    counts = ", ".join(f"{k}={v}" for k, v in uo.items()) or "0"
+    if auto:
+        rep.append(f"- Chương không nhãn (nhập bằng step13): {len(auto)} chương ({min(auto)}..{max(auto)}); "
+                   f"mẫu kiểu unlabeled từ chunk chưa gán nhãn tay: {counts} (đã lọc theo chất lượng căn)")
+    elif uo:
+        rep.append(f"- Mẫu kiểu unlabeled từ chunk chưa gán nhãn tay: {counts}")
+    qr = stats.get("quotes_rescued")
+    if qr:
+        rep.append("- Giữ lại chunk có đoạn bị cờ ngoặc kép nhưng ngoặc của cả chunk cân bằng (lời thoại nhiều đoạn): "
+                   + ", ".join(f"{k}={v}" for k, v in qr.items()))
+    if stats.get("unlabeled_val"):
+        rep.append(f"- Chương val chưa gán nhãn (--allow-unlabeled-val): {stats['unlabeled_val']} "
+                   f"(chỉ vào val.jsonl để đo val_loss/para_ok/lặp/số, không vào val_labeled.jsonl)")
     if stats["skipped"]:
         rep.append("- Bỏ qua: " + ", ".join(f"{k}={v}" for k, v in stats["skipped"].items()))
     rep.append(f"- KIỂM TRA: mẫu vi phạm ranh giới train/val = {stats['overlap']} (phải 0); "
@@ -233,7 +331,12 @@ def summarize(out, stats, tok, val_spec):
     return "\n".join(rep)
 
 
-def write_files(out_dir, out, report, val_spec, styles, scope):
+def _file_sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def write_files(out_dir, out, report, val_spec, styles, scope, extra=None):
     os.makedirs(out_dir, exist_ok=True)
     bundle = os.path.join(out_dir, "drive_bundle")
     os.makedirs(bundle, exist_ok=True)
@@ -245,17 +348,27 @@ def write_files(out_dir, out, report, val_spec, styles, scope):
             for r in out[split]:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         shutil.copyfile(path, os.path.join(bundle, name))
-        shas[name] = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        shas[name] = _file_sha256(path)
     tpl = os.path.join(bundle, "prompt_template.py")
     shutil.copyfile(PT.__file__, tpl)
+    # file dùng chung: lấy từ src/shared (bản chuẩn); chỉ khi shared chưa có thì mới tìm ở FINE-TUNE_MODEL
+    shared_dir = os.path.dirname(os.path.abspath(PM.__file__))
     ft_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "FINE-TUNE_MODEL"))
-    for extra_py in ("pronoun_qa.py", "train_utils.py"):
-        src_py = os.path.join(ft_dir, extra_py)
-        if os.path.exists(src_py):
-            shutil.copyfile(src_py, os.path.join(bundle, extra_py))
-    manifest = {"template_version": PT.TEMPLATE_VERSION, "template_sha256": hashlib.sha256(open(tpl, "rb").read()).hexdigest(),
+    for extra_py in ("pronoun_qa.py", "train_utils.py", "para_mode.py"):
+        for src_dir in (shared_dir, ft_dir):
+            src_py = os.path.join(src_dir, extra_py)
+            if os.path.exists(src_py):
+                shutil.copyfile(src_py, os.path.join(bundle, extra_py))
+                break
+    pm_copy = os.path.join(bundle, "para_mode.py")
+    manifest = {"template_version": PT.TEMPLATE_VERSION, "template_sha256": _file_sha256(tpl),
                 "book": BOOK_KEY, "val": val_spec, "train_styles": list(styles), "scope": scope, "seed": SEED,
-                "counts": {k: len(v) for k, v in out.items()}, "sha256": shas}
+                "counts": {k: len(v) for k, v in out.items()}, "sha256": shas,
+                # cấu hình prompt không nhãn: Stage 3 phải dựng prompt bằng ĐÚNG cấu hình này (S10.config_from_dict)
+                "pronoun_config": S10.config_to_dict(),
+                "mode_source": "para_mode.guess_mode",
+                "para_mode_sha256": _file_sha256(pm_copy)}
+    manifest.update(extra or {})
     with open(os.path.join(bundle, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
     with open(os.path.join(out_dir, "export_report.md"), "w", encoding="utf-8") as f:
@@ -269,8 +382,19 @@ def main():
     ap.add_argument("--styles", choices=("both", "labeled", "unlabeled"), default="both")
     ap.add_argument("--scope", choices=("chunk", "chapter"), default="chapter")
     ap.add_argument("--tokenizer")
+    ap.add_argument("--max-pron-lines", type=int, help=f"trần số dòng <pronouns> (mặc định {S10.DEFAULT.max_lines})")
+    ap.add_argument("--no-auto", action="store_true", help="bỏ qua các chương không nhãn (nhập bằng step13)")
+    ap.add_argument("--allow-unlabeled-val", action="store_true",
+                    help="cho phép chương chưa gán nhãn (step13) vào val.jsonl (không vào val_labeled.jsonl)")
+    ap.add_argument("--auto-max-low", type=int, default=AUTO.max_low,
+                    help="số đoạn căn low/none tối đa trong một chunk của chương không nhãn")
+    ap.add_argument("--strict-quotes", action="store_true",
+                    help="loại mọi chunk có đoạn bị cờ ngoặc kép không cân, kể cả khi ngoặc của cả chunk cân bằng")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    policy = replace(AUTO, max_low=args.auto_max_low, balanced_quotes_ok=not args.strict_quotes)
+    if args.max_pron_lines:
+        S10.set_default(max_lines=args.max_pron_lines)
     styles = ("labeled", "unlabeled") if args.styles == "both" else (args.styles,)
     tok = None
     if args.tokenizer:
@@ -280,20 +404,23 @@ def main():
             raise SystemExit("Cần cài: pip install transformers")
         tok = AutoTokenizer.from_pretrained(args.tokenizer)
 
-    from steps.step2_check_db import get_conn
+    from step2_check_db import get_conn
     conn = get_conn()
     try:
         cur = conn.cursor()
         w = load_world(cur, get_book_id(cur, BOOK_KEY))
     finally:
         conn.close()
-    out, stats = build_all(w, parse_val(args.val), styles, args.scope)
+    out, stats = build_all(w, parse_val(args.val), styles, args.scope, use_auto=not args.no_auto, policy=policy,
+                           allow_unlabeled_val=args.allow_unlabeled_val)
     report = summarize(out, stats, tok, args.val)
     print(report)
     if args.dry_run:
         print("\n[DRY-RUN] chưa ghi file.")
         return
-    write_files(args.out, out, report, args.val, styles, args.scope)
+    write_files(args.out, out, report, args.val, styles, args.scope,
+                extra=dict(auto_chapters=stats["auto_chapters"], auto_policy=asdict(policy) if stats["auto_chapters"] else None,
+                           unlabeled_val=stats["unlabeled_val"]))
     print(f"\nĐã ghi vào: {args.out} (thư mục drive_bundle là gói để upload lên Drive)")
 
 

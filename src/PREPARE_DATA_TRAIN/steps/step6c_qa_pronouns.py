@@ -18,8 +18,8 @@ from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STAGE1_DIR = os.path.abspath(os.path.join(HERE, ".."))
-FINETUNE_DIR = os.path.abspath(os.path.join(STAGE1_DIR, "..", "FINE-TUNE_MODEL"))
-for _d in (STAGE1_DIR, FINETUNE_DIR):
+SHARED_DIR = os.path.abspath(os.path.join(STAGE1_DIR, "..", "shared"))
+for _d in (STAGE1_DIR, SHARED_DIR):
     if _d not in sys.path:
         sys.path.insert(0, _d)
 
