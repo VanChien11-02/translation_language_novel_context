@@ -4,6 +4,6 @@
   "extraPaths": [
     "src/PREPARE_DATA_TRAIN",
     "src/PREPARE_DATA_TRAIN/steps",
-    "src/FINE-TUNE_MODEL"
+    "src/shared"
   ]
 }

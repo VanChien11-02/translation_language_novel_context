@@ -38,7 +38,7 @@ src\PREPARE_DATA_TRAIN\
 ├─ stage1.py                     # [Chính]  Lệnh điều phối 12 bước (prepare, export, all)
 ├─ stage1_config.json            # Cấu hình đường dẫn mặc định cho stage1.py
 ├─ STAGE1_RUNBOOK.md             # Checklist 9 bước chạy Stage 1 từ A–Z
-├─ prompt_template.py            # Mẫu prompt v1 dùng chung cho train và dịch
+├─ prompt_template.py            # Mẫu prompt v2 dùng chung cho train và dịch (bản đồng bộ từ src/shared)
 ├─ README.md                     # Tài liệu hướng dẫn tổng quan này
 ├─ AI_SEED_AND_LABEL_GUIDE.md    # Hướng dẫn chi tiết luồng AI gán nhãn & QA đại từ
 ├─ steps\                        # Package chứa 12 bước lõi (import chuẩn: from steps.stepX import ...)

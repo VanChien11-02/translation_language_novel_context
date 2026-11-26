@@ -39,16 +39,18 @@ Phát hiện nhân vật/nhóm/thuật ngữ/tiếng động mới chưa có tro
 ```powershell
 # 2.1. Chạy xem trước (chưa ghi vào CSV)
 python extract_seed.py `
-  --en E:\app\translation_language_novel_context\data\source_en\chapter_5_10_en.txt `
-  --vi E:\app\translation_language_novel_context\data\target_vi\chuong_5_10_vi.txt `
+  --en E:\app\translation_language_novel_context\data\source_en\chapter_1_100_en.txt `
+  --vi E:\app\translation_language_novel_context\data\target_vi\chuong_1_100_vi.txt `
   --seed-dir E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --chapters 51-70 `
   --with-glossary --model gemini-3.1-flash-lite
 
 # 2.2. Ghi nối các mục hợp lệ vào characters.csv & glossary.csv (tự dùng lại cache từ bước 2.1, không gọi lại API)
 python extract_seed.py `
-  --en E:\app\translation_language_novel_context\data\source_en\chapter_5_10_en.txt `
-  --vi E:\app\translation_language_novel_context\data\target_vi\chuong_5_10_vi.txt `
+  --en E:\app\translation_language_novel_context\data\source_en\chapter_1_100_en.txt `
+  --vi E:\app\translation_language_novel_context\data\target_vi\chuong_1_100_vi.txt `
   --seed-dir E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --chapters 51-70 `
   --with-glossary --model gemini-3.1-flash-lite --apply
 ```
 
@@ -231,4 +233,11 @@ python stage1.py export
 - **Kiểm tra cuối cùng trước khi qua Stage 2:**
   1. Dòng `[Kiểm tra]` báo `lỗi chunk/rò nhãn: 0`.
   2. Dòng `KIỂM TRA: mẫu vi phạm ranh giới train/val = 0 (phải 0); ví dụ lấy từ đoạn val trong mẫu train = 0 (phải 0)`.
-  3. Trong `data\export\drive_bundle\` có đủ 7 file: `train.jsonl`, `val.jsonl`, `val_labeled.jsonl`, `manifest.json`, `prompt_template.py`, `pronoun_qa.py`, `train_utils.py`.
+  3. Trong `data\export\drive_bundle\` có đủ 8 file: `train.jsonl`, `val.jsonl`, `val_labeled.jsonl`, `manifest.json`, `prompt_template.py`, `para_mode.py`, `pronoun_qa.py`, `train_utils.py`.
+
+---
+
+## Bước 10: Nhập cuốn chiếu từng đợt chương KHÔNG gán nhãn tay (`step13_ingest.py`)
+
+Hướng dẫn chi tiết cách chạy từng đợt (`11–30`, `31–50`, `51–70`, `71–90`) kèm giải thích toàn bộ cột/dòng đầu ra đã được chuyển sang tài liệu riêng tại:
+👉 **[`docs/STAGE1_UNLABELED_BATCH_RUNBOOK.md`](../../docs/STAGE1_UNLABELED_BATCH_RUNBOOK.md)**

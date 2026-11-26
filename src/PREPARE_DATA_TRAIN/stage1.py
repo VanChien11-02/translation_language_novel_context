@@ -19,11 +19,12 @@ import sys
 from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
+STEPS_DIR = os.path.join(HERE, "steps")
+if STEPS_DIR not in sys.path:
+    sys.path.insert(0, STEPS_DIR)
 CONFIG_PATH = os.path.join(HERE, "stage1_config.json")
 DEFAULTS = dict(xlsx=None, seed_dir=None, out_dir=None, val="2:78-", scope="chapter", styles="both", tokenizer=None,
-                chapters=None)
+                chapters=None, max_pron_lines=None, allow_unlabeled_val=False)
 
 
 # ---------------------------------------------------------------- cấu hình + kết nối
@@ -37,6 +38,8 @@ def load_config(args):
         v = getattr(args, arg, None)
         if v is not None:
             cfg[key] = v
+    if getattr(args, "allow_unlabeled_val", False):
+        cfg["allow_unlabeled_val"] = True
     return cfg
 
 
@@ -66,12 +69,12 @@ def parse_chapters(spec):
 
 
 def connect():
-    from steps import step2_check_db
+    import step2_check_db
     return step2_check_db.get_conn()
 
 
 def check_schema(conn):
-    from steps.step2_check_db import REQUIRED
+    from step2_check_db import REQUIRED
     cur = conn.cursor()
     problems = []
     for table, cols in REQUIRED.items():
@@ -84,9 +87,18 @@ def check_schema(conn):
     return problems
 
 
-def _collect_excel_rows(S1, paths, chapters_spec):
-    """Đọc nhiều file Excel, lọc theo --chapters (nếu có) và kiểm tra trùng đoạn giữa các file."""
-    wanted = parse_chapters(chapters_spec) if chapters_spec else None
+# ---------------------------------------------------------------- PREPARE (bước 1-6 + cảnh)
+def cmd_prepare(cfg, dry_run=False):
+    import step1_read_excel as S1
+    import step3_import_db as S3
+    import step4_seed_lookup as S4
+    import step5_pronoun_rules as S5
+    import step6_resolve_rules as S6
+    import step8_scenes as S8
+
+    paths, seed = as_list(need(cfg, "xlsx")), need(cfg, "seed_dir")
+    wanted = parse_chapters(cfg["chapters"]) if cfg.get("chapters") else None
+    n = 7
     rows, errs, seen = [], [], {}
     for path in paths:
         part = S1.read_rows(path)
@@ -103,23 +115,6 @@ def _collect_excel_rows(S1, paths, chapters_spec):
                 errs.append(f"{name}: dòng {r['_row']}: chương {key[0]} đoạn {key[1]} cũng có trong {os.path.basename(seen[key])}")
             seen.setdefault(key, path)
         rows += part
-    return rows, errs, wanted
-
-
-# ---------------------------------------------------------------- PREPARE (bước 1-6 + cảnh)
-def cmd_prepare(cfg, dry_run=False):
-    from steps import (
-        step1_read_excel as S1,
-        step3_import_db as S3,
-        step4_seed_lookup as S4,
-        step5_pronoun_rules as S5,
-        step6_resolve_rules as S6,
-        step8_scenes as S8,
-    )
-
-    paths, seed = as_list(need(cfg, "xlsx")), need(cfg, "seed_dir")
-    n = 7
-    rows, errs, wanted = _collect_excel_rows(S1, paths, cfg.get("chapters"))
     if not rows:
         print(f"[1/{n}] Không có dòng nào để nạp" + (f" (đã lọc --chapters {cfg['chapters']})" if wanted else ""))
         return 1
@@ -193,11 +188,9 @@ def check_versions():
     import inspect
     warns = []
     try:
-        from steps import (
-            step9_context as S9,
-            step10_unlabeled as S10,
-            step11_prev_examples as S11,
-        )
+        import step9_context as S9
+        import step10_unlabeled as S10
+        import step11_prev_examples as S11
     except ImportError as e:
         return [f"không nạp được module: {e}"]
     if not hasattr(S9, "NO_LISTENER"):
@@ -213,10 +206,10 @@ def check_versions():
 
 # ---------------------------------------------------------------- kiểm tra trước khi xuất
 def preflight(w, scope):
-    from steps.step7_chunking import MAX_CHARS, MAX_PARAS, check_chunks, chunk_paras
-    from steps.step10_unlabeled import invisible_labeled_people, render_unlabeled
-    from steps.step11_prev_examples import leaks_full
-    from steps import step12_export as E
+    from step7_chunking import MAX_CHARS, MAX_PARAS, check_chunks, chunk_paras
+    from step10_unlabeled import invisible_labeled_people, render_unlabeled
+    from step11_prev_examples import leaks_full
+    import step12_export as E
 
     errs, hidden, n, trunc = [], Counter(), 0, 0
     for ch in sorted(w["paras"]):
@@ -235,9 +228,13 @@ def preflight(w, scope):
 
 # ---------------------------------------------------------------- EXPORT (bước 7, 9-12)
 def cmd_export(cfg, dry_run=False, skip_check=False):
-    from steps import step12_export as E
-    from steps.step3_import_db import BOOK_KEY, get_book_id
-    from steps.step9_context import load_world
+    import step10_unlabeled as S10
+    import step12_export as E
+    from step3_import_db import BOOK_KEY, get_book_id
+    from step9_context import load_world
+
+    if cfg.get("max_pron_lines"):                       # stage1_config.json: "max_pron_lines": 32
+        S10.set_default(max_lines=int(cfg["max_pron_lines"]))
 
     out_dir = need(cfg, "out_dir")
     for msg in check_versions():
@@ -269,7 +266,8 @@ def cmd_export(cfg, dry_run=False, skip_check=False):
             print("Dừng: sửa lỗi trên rồi chạy lại (hoặc dùng --skip-check nếu bạn chắc chắn).")
             return 1
 
-    out, stats = E.build_all(w, E.parse_val(cfg["val"]), styles, cfg["scope"])
+    out, stats = E.build_all(w, E.parse_val(cfg["val"]), styles, cfg["scope"],
+                             allow_unlabeled_val=bool(cfg.get("allow_unlabeled_val")))
     report = E.summarize(out, stats, tok, cfg["val"])
     print("\n" + report)
     if stats["overlap"] or stats["example_leak"]:
@@ -299,6 +297,8 @@ def main():
             p.add_argument("--scope", choices=("chunk", "chapter"))
             p.add_argument("--styles", choices=("both", "labeled", "unlabeled"))
             p.add_argument("--tokenizer")
+            p.add_argument("--allow-unlabeled-val", action="store_true",
+                           help="cho phép chương chưa gán nhãn (step13) vào val.jsonl (không vào val_labeled.jsonl)")
             p.add_argument("--skip-check", action="store_true")
     args = ap.parse_args()
     cfg = load_config(args)

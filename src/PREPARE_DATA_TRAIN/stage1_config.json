@@ -2,11 +2,13 @@
   "xlsx": [
     "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\annotation_sheet_annotated.xlsx",
     "E:\\app\\translation_language_novel_context\\data\\chapters_3_4\\out\\annotation_sheet.xlsx",
-    "E:\\app\\translation_language_novel_context\\data\\chapters_5_10\\out\\annotation_sheet.xlsx"
+    "E:\\app\\translation_language_novel_context\\data\\chapters_5_10\\out\\annotation_sheet.xlsx",
+    "E:\\app\\translation_language_novel_context\\data\\chapters_32_and_48\\out\\annotation_sheet.xlsx",
+    "E:\\app\\translation_language_novel_context\\data\\chapters_58_and_85\\out\\annotation_sheet.xlsx"
   ],
   "seed_dir": "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\seed",
   "out_dir": "E:\\app\\translation_language_novel_context\\data\\export",
-  "val": "10",
+  "val": "10,32,48,58,85",
   "scope": "chapter",
   "styles": "both",
   "tokenizer": "Qwen/Qwen3-4B"
