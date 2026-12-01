@@ -3,7 +3,7 @@
 Phân loại cờ:
   CẤU TRÚC (hỏng bản dịch, không dùng được):  no_output, para_mismatch, empty_para, think_tag
   CỨNG NỘI DUNG (dùng được nhưng phải xem lại): loop_hard, cjk, char_run_hard, length_extreme
-  MỀM (chỉ cảnh báo cho Stage 4):               loop_soft, char_run, numbers, name_missing + các cờ mềm của translation_qa
+  MỀM (chỉ cảnh báo cho Stage 4):               loop_soft, char_run, numbers, name_missing, meaning_check + các cờ mềm của translation_qa
                                                (glossary_missing, english_leftover, quote_unbalanced, quote_style, length_ratio)
 
 Cờ cứng (cấu trúc và nội dung) kích hoạt chuỗi thử lại; cờ mềm thì không. Mọi ngưỡng nằm trong CheckConfig và là ĐỀ XUẤT,
@@ -19,8 +19,8 @@ import translation_qa as TQ
 STRUCTURAL = ("no_output", "para_mismatch", "empty_para", "think_tag")
 CONTENT_HARD = ("loop_hard", "cjk", "char_run_hard", "length_extreme")
 HARD = STRUCTURAL + CONTENT_HARD
-SOFT = ("loop_soft", "char_run", "numbers", "name_missing") + tuple(TQ.SOFT)
-QA_VERSION = "1"  # tăng khi đổi logic hoặc ngưỡng QA mặc định
+SOFT = ("loop_soft", "char_run", "numbers", "name_missing", "meaning_check") + tuple(TQ.SOFT)
+QA_VERSION = "2"  # tăng khi đổi logic hoặc ngưỡng QA mặc định
 
 
 @dataclass(frozen=True)
@@ -120,6 +120,21 @@ def _drop_allowed_leftovers(infos, allow):
     return kept
 
 
+_EN_NEGATION = re.compile(r"\b(?:not|never|no)\b|\b\w+n['’]t\b", re.IGNORECASE)
+_VI_NEGATION = re.compile(r"\b(?:không|chẳng|chả|chưa|đừng|chớ|đâu có|đâu hề)\b", re.IGNORECASE)
+_EN_QUESTION = re.compile(r"""\?[!?"'’”»）)\]}]*(?=\s|$)""")
+
+
+def meaning_reasons(source, translation):
+    """Dấu hiệu phủ định hoặc câu hỏi có ở nguồn nhưng có thể bị thiếu trong bản dịch cùng đoạn."""
+    reasons = []
+    if _EN_NEGATION.search(source) and not _VI_NEGATION.search(translation):
+        reasons.append("missing_negation")
+    if _EN_QUESTION.search(source) and "?" not in translation and "？" not in translation:
+        reasons.append("missing_question")
+    return reasons
+
+
 # ------------------------------------------------------------------ kiểm tra một chunk
 def check_output(rec, text, cfg=None):
     """rec: bản ghi chờ dịch (có paras, context). text: đầu ra thô của model.
@@ -178,6 +193,9 @@ def check_output(rec, text, cfg=None):
     # ---- các kiểm tra mềm cần đủ và đúng thứ tự đoạn
     if structural_ok and text.strip():
         tgt_paras = [parsed[pid] for pid in expected]
+        for para, target in zip(paras, tgt_paras):
+            for reason in meaning_reasons(para["text"], target):
+                add("meaning_check", {"para": para.get("para"), "reason": reason})
         modes = [p.get("mode") for p in paras]
         terms = TQ.terms_from_context((rec.get("context") or {}).get("glossary"))
         tq_flags, tq_det = TQ.check_chunk(src_paras, tgt_paras, modes, [None] * len(paras), terms)
@@ -205,7 +223,7 @@ def check_output(rec, text, cfg=None):
 
 
 def rank(result):
-    """Khoá sắp xếp: nhỏ hơn là tốt hơn. Cấu trúc hỏng tệ hơn lỗi nội dung cứng, rồi tới số cờ mềm."""
+    """Khoá sắp xếp: nhỏ hơn là tốt hơn. Cấu trúc hỏng tệ hơn lỗi nội dung cứng, rồi tới số cờ mềm ngoài meaning_check."""
     n_struct = sum(f in STRUCTURAL for f in result["flags"])
     n_content = sum(f in CONTENT_HARD for f in result["flags"])
-    return (n_struct, n_content, len(result["soft"]))
+    return (n_struct, n_content, sum(f != "meaning_check" for f in result["soft"]))

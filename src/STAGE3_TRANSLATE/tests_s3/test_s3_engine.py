@@ -45,6 +45,13 @@ class Retry(unittest.TestCase):
         self.assertEqual(r["tokens_in"], 100)
         self.assertEqual(r["para_numbers"], [11, 12, 13, 14])
 
+    def test_meaning_check_leaves_status_and_retry_unchanged(self):
+        g = Scripted(lambda rec, d, n: render(rec).replace("ạ?", "ạ."))
+        r = E.translate_chunk(make_rec(), g)
+        self.assertIn("meaning_check", r["soft"])
+        self.assertEqual(r["details"]["meaning_check"], [{"para": 11, "reason": "missing_question"}])
+        self.assertEqual((r["status"], r["calls"]), ("ok", 1))
+
     def test_flag_details_are_kept_in_the_result(self):
         g = Scripted(lambda rec, d, n: render(rec).replace("Anh gật đầu", "Anh gật đầu " + "ha ha ha " * 4))
         r = E.translate_chunk(make_rec(), g)

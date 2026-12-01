@@ -60,6 +60,28 @@ class Structure(unittest.TestCase):
         self.assertIn("think_tag", r["hard"])
 
 
+class MeaningCheck(unittest.TestCase):
+    def test_missing_markers_are_soft_and_use_chapter_paragraph_ids(self):
+        rec = make_rec(["I didn’t agree even once.", "Never again.", "No one stayed.",
+                        '"Are you sure?" she asked.', "I noticed the northern lights."])
+        for para, number in zip(rec["paras"], [17, 21, 22, 24, 30]):
+            para["para"] = number
+        text = ("[P1] Tôi đã đồng ý một lần.\n[P2] Lại một lần nữa.\n[P3] Ai cũng ở lại.\n"
+                "[P4] “Cậu chắc chứ,” cô hỏi.\n[P5] Tôi nhìn thấy cực quang.")
+        result = K.check_output(rec, text)
+        self.assertIn("meaning_check", result["soft"])
+        self.assertEqual(result["hard"], [])
+        self.assertEqual(result["details"]["meaning_check"], [
+            {"para": 17, "reason": "missing_negation"}, {"para": 21, "reason": "missing_negation"},
+            {"para": 22, "reason": "missing_negation"}, {"para": 24, "reason": "missing_question"},
+        ])
+
+    def test_negation_and_question_preserved(self):
+        rec = make_rec(["Didn't you ask?", "She never came back.", "He did not answer."])
+        result = K.check_output(rec, "[P1] Cậu chẳng hỏi sao?\n[P2] Cô ấy chưa từng quay lại.\n[P3] Anh không đáp.")
+        self.assertNotIn("meaning_check", result["flags"])
+
+
 class Content(unittest.TestCase):
     def test_cjk_more_than_source_is_hard(self):
         r = K.check_output(REC, GOOD.replace("khẽ hỏi", "khẽ 询问"))
