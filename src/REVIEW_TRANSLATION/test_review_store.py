@@ -118,6 +118,30 @@ class ReviewStoreTest(unittest.TestCase):
         self.assertEqual(self.load(),before)
         self.assertEqual(self.c.execute("SELECT COUNT(*) FROM dbo.TranslationCorrections WHERE CorrectedVI='first edit'").fetchval(),0)
 
+    def test_load_rejects_reimport(self):
+        self.save(0)
+        for sql in [
+            "UPDATE dbo.TranslationChunks SET TargetVI='[P56] new'+CHAR(10)+'[P57] second' WHERE ChapterId=?",
+            "UPDATE dbo.TranslationChunks SET TargetVI='[P58] first'+CHAR(10)+'[P59] second',ParaStart=58,ParaEnd=60 WHERE ChapterId=?",
+            """UPDATE dbo.TranslationJobs SET Notes=REPLACE(Notes,'"run_id": "A"','"run_id": "B"') WHERE ChapterId=?""",
+        ]:
+            with self.subTest(sql=sql):
+                self.c.execute("SAVE TRANSACTION before_reimport")
+                self.c.execute(sql,self.chapter)
+                try:
+                    with self.assertRaises(ValueError):
+                        self.load()
+                finally:
+                    self.c.execute("ROLLBACK TRANSACTION before_reimport")
+
+    def test_prompt_settings_immutable_after_first_save(self):
+        self.save(0)
+        before = self.load()
+        self.base["metadata"]["prompt_settings"]["use_prev"] = True
+        with self.assertRaises(ValueError):
+            self.save(1)
+        self.assertEqual(self.load(),before)
+
     def test_wrong_run_or_changed_source_or_incomplete_baseline(self):
         for key,value in [("run_id","B"),("fingerprint","a"*64),("paragraphs",self.paras[1:]),("paragraphs",[[56,"other"],self.paras[1]])]:
             other = copy.deepcopy(self.base)
