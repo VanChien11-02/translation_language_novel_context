@@ -107,6 +107,21 @@ class ReviewStoreTest(unittest.TestCase):
         self.assertEqual([tuple(r) for r in self.c.execute("SELECT IsConfirmed,TargetVI FROM dbo.ChapterParagraphs WHERE ChapterId=?",self.chapter)],[(False,None)]*2)
 
     def test_finalized_export_compares_actual_text(self):
+        from step10_unlabeled import config_to_dict
+        settings = self.base["metadata"]["prompt_settings"]
+        cfg = dict(config_to_dict(), max_lines=3, hero_first=False)
+        for invalid in (None, {}, dict(cfg, max_lines=-1), dict(cfg, hero_first=1), dict(cfg, extra=True)):
+            settings["pronoun_config"] = invalid
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "pronoun_config"):
+                self.store.register_review(self.c, self.chapter, self.base)
+        settings["pronoun_config"] = cfg
+        self.store.register_review(self.c, self.chapter, self.base)
+        self.store.register_review(self.c, self.chapter, self.base)
+        opened = self.load()
+        self.assertEqual(opened["prompt_settings"], settings)
+        self.assertEqual((opened["revision"], opened["read_upto"], opened["paragraphs"]), (0, None, {}))
+        self.assertEqual([tuple(r) for r in self.store.managed_chapters(self.c, self.book)],
+                         [(101, self.chapter, "in_progress")])
         self.changes[56]["error_type"] = "meaning"
         self.changes[57].update(text="edit", error_type="meaning")
         self.save(0)

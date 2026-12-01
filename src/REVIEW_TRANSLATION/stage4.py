@@ -32,7 +32,7 @@ def resolve_progress(previous, ids, upto, done, force):
     old = previous["read_upto"] if previous else None
     end = ids[-1]
     mark = upto if upto is not None else old
-    if done and previous is None and upto is None:
+    if done and (previous is None or previous.get("revision") == 0) and upto is None:
         mark = end
     if done and mark != end and not force:
         raise ValueError(f"Để chốt chương, dùng --upto {end} --done.")
@@ -64,12 +64,10 @@ def prompt_settings(path, chapter, digest):
     data = json.loads(manifest.read_text(encoding="utf-8"))
     if data.get("chapter", chapter) != chapter or data.get("pending_sha256", digest) != digest:
         raise ValueError("Manifest pending không khớp chương hoặc digest.")
-    if defaults.keys().isdisjoint(data):
-        return defaults
-    settings = {k: data.get(k) for k in defaults}
-    if settings["scope"] not in ("chapter", "chunk") or any(
-            type(settings[k]) is not bool for k in ("use_prev", "use_examples")):
-        raise ValueError("Cấu hình prompt trong manifest pending không hợp lệ.")
+    settings = defaults if defaults.keys().isdisjoint(data) else {k: data.get(k) for k in defaults}
+    if "pronoun_config" in data:
+        settings["pronoun_config"] = data["pronoun_config"]
+    review_store.validate_settings(settings)
     return settings
 
 
@@ -95,8 +93,11 @@ def open_chapter(args):
     paragraphs = [[e["para"], e["text"]] for e in entries]
     baseline = dict(chapter=ch, run_id=run, fingerprint=fp, paragraphs=paragraphs,
                     sha256=review_text._digest(paragraphs), metadata=metadata)
-    s3_db.run_transaction(lambda cur: review_store.verify_baseline(cur, chapter_id(cur, ch), baseline), False)
-    path = review_text.prepare_review(args.workspace, ch, run, fp, entries, metadata=metadata)
+    def register(cur):
+        review_store.register_review(cur, chapter_id(cur, ch), baseline)
+        return review_text.prepare_review(args.workspace, ch, run, fp, entries, metadata=metadata)
+
+    path = s3_db.run_transaction(register, True)
     translations = dict(paragraphs)
     rechecked = {row["chunk_id"] for row in merged["qa_downgraded"]}
     for cid, rec in pending.items():

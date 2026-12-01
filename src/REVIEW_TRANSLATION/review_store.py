@@ -5,6 +5,22 @@ import re
 from review_text import _digest, _identity
 from s3_common import sha256_text
 from s3_import import parse_job_provenance
+from step10_unlabeled import config_to_dict
+
+
+def validate_settings(settings):
+    if settings is None:
+        return
+    if (not isinstance(settings, dict) or settings.get("scope") not in ("chapter", "chunk")
+            or any(type(settings.get(k)) is not bool for k in ("use_prev", "use_examples"))
+            or settings.keys() - {"scope", "use_prev", "use_examples", "pronoun_config"}):
+        raise ValueError("Cấu hình prompt không hợp lệ.")
+    if "pronoun_config" in settings:
+        cfg = settings["pronoun_config"]
+        defaults = config_to_dict()
+        if (not isinstance(cfg, dict) or cfg.keys() != defaults.keys()
+                or any(type(cfg[k]) is not type(v) for k, v in defaults.items()) or cfg["max_lines"] < 0):
+            raise ValueError("pronoun_config không hợp lệ.")
 
 
 def _machine_rows(cur, chapter_id, lock=""):
@@ -81,11 +97,13 @@ def load_review(cur, chapter_id):
         LEFT JOIN dbo.TranslationCorrections c ON c.CorrectionId=l.CorrectionId
         WHERE l.ChapterId=? AND l.RunId=? AND l.RunFingerprint=? AND l.BaselineHash=?""",
         chapter_id, run, fingerprint, digest).fetchall()
-    if {i: (pid, model) for i, _, model, _, _, _, pid in links} != {
-            i: (pid, model) for i, (pid, _, model) in mapping.items()}:
+    expected = {i: (pid, model) for i, (pid, _, model) in mapping.items()} if revision else {}
+    if {i: (pid, model) for i, _, model, _, _, _, pid in links} != expected:
         raise ValueError("Liên kết đoạn hoặc model không khớp với review đã lưu.")
+    settings = json.loads(settings) if settings else None
+    validate_settings(settings)
     return dict(run_id=run, fingerprint=fingerprint, sha256=digest, read_upto=upto, status=status,
-                revision=revision, prompt_settings=json.loads(settings) if settings else None,
+                revision=revision, prompt_settings=settings,
                 paragraphs={i: dict(text=corrected if cid else targets[i], machine_text=targets[i], flagged=bool(flag), error_type=error,
                                     correction_id=cid, model_version_id=model)
                             for i, flag, model, cid, corrected, error, _ in links})
@@ -128,27 +146,39 @@ def persist_review(cur, chapter_id, baseline, expected_revision, changes, progre
         raise
 
 
-def _persist(cur, chapter_id, baseline, expected_revision, changes, progress):
+def register_review(cur, chapter_id, baseline):
+    if cur.connection.autocommit:
+        raise ValueError("Cần transaction do caller quản lý.")
     row = cur.execute("""
         SELECT Revision,RunId,RunFingerprint,BaselineHash FROM dbo.ChapterReviewProgress WITH (UPDLOCK,HOLDLOCK)
         WHERE ChapterId=?""", chapter_id).fetchone()
     identity = (baseline["run_id"], baseline["fingerprint"], baseline["sha256"])
-    if expected_revision != (row[0] if row else 0) or (row and tuple(row[1:]) != identity):
+    if row and tuple(row[1:]) != identity:
         raise ValueError("File review cũ hoặc sai run. Hãy đối chiếu revision trước khi lưu.")
     mapping = verify_baseline(cur, chapter_id, baseline, _lock=" WITH (UPDLOCK,HOLDLOCK)")
+    settings = baseline.get("metadata", {}).get("prompt_settings")
+    validate_settings(settings)
+    existing = load_review(cur, chapter_id) if row else None
+    if existing and existing["prompt_settings"] != settings:
+        raise ValueError("Cấu hình prompt không khớp với phiên review đã lưu.")
+    if not row:
+        cur.execute("""INSERT dbo.ChapterReviewProgress
+                    (ChapterId,RunId,RunFingerprint,BaselineHash,ReadUpto,ReviewStatus,Revision,PromptSettings)
+                    VALUES (?,?,?,?,NULL,'in_progress',0,?)""", chapter_id, *identity,
+                    json.dumps(settings, ensure_ascii=False) if settings is not None else None)
+    return mapping, existing
+
+
+def _persist(cur, chapter_id, baseline, expected_revision, changes, progress):
+    mapping, existing = register_review(cur, chapter_id, baseline)
+    if expected_revision != (existing["revision"] if existing else 0):
+        raise ValueError("File review cũ. Hãy đối chiếu revision trước khi lưu.")
+    identity = (baseline["run_id"], baseline["fingerprint"], baseline["sha256"])
     upto, status = progress["read_upto"], progress["status"]
     if (set(changes) != mapping.keys() or status not in ("in_progress","done")
             or (upto is not None and (type(upto) is not int or upto not in mapping))
             or (status == "done" and upto is None)):
         raise ValueError("Danh sách đoạn hoặc tiến độ review không hợp lệ.")
-    settings = baseline.get("metadata", {}).get("prompt_settings")
-    if settings is not None and (not isinstance(settings, dict) or settings.get("scope") not in ("chapter","chunk")
-            or any(type(settings.get(k)) is not bool for k in ("use_prev","use_examples"))
-            or set(settings) != {"scope","use_prev","use_examples"}):
-        raise ValueError("Cấu hình prompt không hợp lệ.")
-    existing = load_review(cur, chapter_id)
-    if existing and existing["prompt_settings"] != settings:
-        raise ValueError("Cấu hình prompt không khớp với phiên review đã lưu.")
     for i, machine in baseline["paragraphs"]:
         pid, chunk, model = mapping[i]
         val = changes[i]
@@ -180,13 +210,6 @@ def _persist(cur, chapter_id, baseline, expected_revision, changes, progress):
             if cid is None and old["correction_id"] is not None:
                 cur.execute("DELETE dbo.TranslationCorrections WHERE CorrectionId=?",old["correction_id"])
     revision = expected_revision + 1
-    settings_json = json.dumps(settings) if settings is not None else None
-    if row:
-        cur.execute("""UPDATE dbo.ChapterReviewProgress SET ReadUpto=?,ReviewStatus=?,Revision=?,
-                    SavedAt=SYSUTCDATETIME() WHERE ChapterId=?""",
-                    upto,status,revision,chapter_id)
-    else:
-        cur.execute("""INSERT dbo.ChapterReviewProgress
-                    (ChapterId,RunId,RunFingerprint,BaselineHash,ReadUpto,ReviewStatus,Revision,PromptSettings)
-                    VALUES (?,?,?,?,?,?,?,?)""",chapter_id,*identity,upto,status,revision,settings_json)
+    cur.execute("""UPDATE dbo.ChapterReviewProgress SET ReadUpto=?,ReviewStatus=?,Revision=?,
+                SavedAt=SYSUTCDATETIME() WHERE ChapterId=?""", upto,status,revision,chapter_id)
     return revision

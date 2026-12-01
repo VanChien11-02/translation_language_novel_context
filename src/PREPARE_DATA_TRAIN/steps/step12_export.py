@@ -199,10 +199,10 @@ def chapter_scope_text(w, chunk, scope):
     return "\n".join(p["source"] for p in w["paras"][ch] if not (a <= p["para"] <= b))
 
 
-def make_record(w, chunk, style, gran, split, rng, prev_prob, ex_prob, scope):
+def make_record(w, chunk, style, gran, split, rng, prev_prob, ex_prob, scope, cfg=None):
     labeled = style == "labeled"
     use_prev, use_ex = rng.random() < prev_prob, rng.random() < ex_prob
-    msgs, ctx, extra = render_full(w, chunk, labeled, True, chapter_scope_text(w, chunk, scope), use_prev, use_ex)
+    msgs, ctx, extra = render_full(w, chunk, labeled, True, chapter_scope_text(w, chunk, scope), use_prev, use_ex, cfg)
     paras = para_records(chunk) if labeled else para_records_unlabeled(chunk, w)
     prev, ex = extra["prev"], as_examples(extra["examples"])
     assert msgs[1]["content"] == PT.render_user(ctx, paras, prev, ex), "prompt dựng khác template"
@@ -299,7 +299,7 @@ def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled
                 continue
             seen.add(key)
             if reviewed is not None and split == "train" and chunk[0]["chapter"] in managed:
-                # Preserve the two legacy context draws so validation stays byte-identical.
+                # Preserve optional context draws for the remaining legacy train samples.
                 rng.random()
                 rng.random()
                 continue
@@ -324,7 +324,8 @@ def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled
             if not settings:
                 raise ValueError(f"Chương {ch}: thiếu cấu hình prompt inference")
             rec, _, _ = make_record(wt, chunk, "unlabeled", "chunk", "train", rng,
-                                    settings["use_prev"], settings["use_examples"], settings["scope"])
+                                    settings["use_prev"], settings["use_examples"], settings["scope"],
+                                    S10.config_from_dict(settings["pronoun_config"]) if "pronoun_config" in settings else None)
             out["train"].append(rec)
     return out, stats
 

@@ -581,6 +581,11 @@ class ReviewedExport(unittest.TestCase):
         self.assertEqual(stats["review"]["selected"], stats["review"]["eligible"])
         self.assertEqual(stats["review"]["excluded"], 1)
         new = ch_records(out, 3)
+        self.assertTrue(new[0]["context"]["pronouns"])
+        settings["pronoun_config"] = dict(S10.config_to_dict(), max_lines=0, hero_first=False)
+        configured, _ = run()
+        self.assertTrue(all(not r["context"]["pronouns"] for r in ch_records(configured, 3)))
+        del settings["pronoun_config"]
         self.assertEqual([r["para_start"] for r in new], [51, 53, 57])
         self.assertTrue(all(r["style"] == "unlabeled" for r in new))
         self.assertEqual(new[-1]["target"], ["approved 57", "approved 58"])
@@ -601,6 +606,16 @@ class ReviewedExport(unittest.TestCase):
                 E.write_files(os.path.join(d, str(k)), records, "", "1:2-", ("unlabeled",), "chapter")
             for name in ("val.jsonl", "val_labeled.jsonl"):
                 self.assertEqual(sha(os.path.join(d, "0", name)), sha(os.path.join(d, "1", name)))
+
+    def test_downstream_train_keeps_context_draws(self):
+        w = make_world()
+        w["paras"] = {1: hand_paras(1, 8), 2: hand_paras(2, 60)}
+        args = w, {}, ("unlabeled",), "chapter"
+        legacy, _ = E.build_all(*args)
+        reviewed, _ = E.build_all(*args, reviewed={}, managed={1})
+        downstream = ch_records(legacy, 2)
+        self.assertTrue(any(r["prev"] for r in downstream))
+        self.assertEqual(ch_records(reviewed, 2), downstream)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

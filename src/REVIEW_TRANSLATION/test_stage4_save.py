@@ -14,6 +14,7 @@ class ProgressTest(unittest.TestCase):
         return stage4.resolve_progress(previous, self.ids, upto, done, force)
 
     def test_finalize(self):
+        self.assertEqual(self.resolve({"revision": 0, "read_upto": None}, done=True)["read_upto"], 100)
         self.assertEqual(self.resolve(done=True), dict(read_upto=100, status="done"))
         for old in (None, 57):
             with self.assertRaisesRegex(ValueError, "--upto 100 --done"):
@@ -79,7 +80,8 @@ class ChapterWorkflowTest(unittest.TestCase):
         self.state = None
         self.enterContext(patch.object(stage4.s3_db, "run_transaction", side_effect=lambda work, apply: work(None)))
         self.enterContext(patch.object(stage4, "chapter_id", return_value=1))
-        self.verify = self.enterContext(patch.object(stage4.review_store, "verify_baseline"))
+        self.verify = self.enterContext(patch.object(stage4.review_store, "register_review"))
+        self.enterContext(patch.object(stage4.review_store, "verify_baseline"))
         self.enterContext(patch.object(stage4.review_store, "load_review", side_effect=lambda *_: self.state))
         self.enterContext(patch.object(stage4.review_store, "persist_review", side_effect=self.persist))
 
@@ -152,7 +154,9 @@ class ChapterWorkflowTest(unittest.TestCase):
         self.opening(ok=False)
         self.assertFalse(self.workspace.exists())
         base = self.verify.call_args.args[-1]
-        self.assertEqual(base["metadata"]["prompt_settings"], dict(scope="chapter", use_prev=False, use_examples=False))
+        from step10_unlabeled import config_to_dict
+        self.assertEqual(base["metadata"]["prompt_settings"], dict(scope="chapter", use_prev=False,
+                         use_examples=False, pronoun_config=config_to_dict()))
 
     def test_suggestions_match_words(self):
         texts = {1: "Em đi.", 2: "Tôi đứng.", 3: "Atôix."}

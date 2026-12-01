@@ -7,10 +7,22 @@ CREATE TABLE dbo.ChapterReviewProgress (
     BaselineHash CHAR(64) NOT NULL,
     ReadUpto INT NULL CHECK (ReadUpto > 0),
     ReviewStatus VARCHAR(16) NOT NULL CHECK (ReviewStatus IN ('in_progress','done')),
-    Revision INT NOT NULL CHECK (Revision > 0),
+    Revision INT NOT NULL CONSTRAINT CK_ChapterReviewProgress_Revision CHECK (Revision >= 0),
     SavedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(),
-    PromptSettings NVARCHAR(256) NULL
+    PromptSettings NVARCHAR(MAX) NULL
 );
+GO
+IF OBJECT_ID('dbo.CK_ChapterReviewProgress_Revision','C') IS NULL
+BEGIN
+    DECLARE @old SYSNAME = (SELECT name FROM sys.check_constraints
+        WHERE parent_object_id=OBJECT_ID('dbo.ChapterReviewProgress')
+          AND parent_column_id=COLUMNPROPERTY(parent_object_id,'Revision','ColumnId'));
+    IF @old IS NOT NULL
+        EXEC('ALTER TABLE dbo.ChapterReviewProgress DROP CONSTRAINT ' + @old);
+    ALTER TABLE dbo.ChapterReviewProgress ADD CONSTRAINT CK_ChapterReviewProgress_Revision CHECK (Revision >= 0);
+END;
+IF COL_LENGTH('dbo.ChapterReviewProgress','PromptSettings') <> -1
+    ALTER TABLE dbo.ChapterReviewProgress ALTER COLUMN PromptSettings NVARCHAR(MAX) NULL;
 GO
 IF OBJECT_ID('dbo.ChapterReviewParagraphs','U') IS NULL
 CREATE TABLE dbo.ChapterReviewParagraphs (
