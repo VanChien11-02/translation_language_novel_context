@@ -80,7 +80,7 @@ class ChapterWorkflowTest(unittest.TestCase):
         self.state = None
         self.enterContext(patch.object(stage4.s3_db, "run_transaction", side_effect=lambda work, apply: work(None)))
         self.enterContext(patch.object(stage4, "chapter_id", return_value=1))
-        self.verify = self.enterContext(patch.object(stage4.review_store, "register_review"))
+        self.verify = self.enterContext(patch.object(stage4.review_store, "register_review", return_value=({}, None)))
         self.enterContext(patch.object(stage4.review_store, "verify_baseline"))
         self.enterContext(patch.object(stage4.review_store, "load_review", side_effect=lambda *_: self.state))
         self.enterContext(patch.object(stage4.review_store, "persist_review", side_effect=self.persist))
@@ -108,6 +108,28 @@ class ChapterWorkflowTest(unittest.TestCase):
         output = self.opening()
         self.assertIn("meaning_check [101-57] · kiểm tra phủ định", output)
         self.assertNotIn("kiểm tra câu hỏi", output)
+
+    def test_restore_no_examples_sidecar_after_save(self):
+        import json
+        sidecar = self.root / "manifest_pending_ch101.json"
+        data = json.loads(sidecar.read_bytes())
+        pending = self.root / "pending_chunks_ch101.jsonl"
+        for key in ("pending_sha256", "chapter", "use_prev", "scope", "use_examples"):
+            sidecar.write_text(json.dumps({k: v for k, v in data.items() if k != key}), encoding="utf8")
+            self.assertIsNone(stage4.prompt_settings(pending, 101, data["pending_sha256"]), key)
+        sidecar.unlink()
+        self.opening()
+        base = stage4.review_text.load_baseline(self.workspace, 101)
+        self.assertIsNone(base["metadata"]["prompt_settings"])
+        self.cli("save", "--done")
+        txt = stage4.review_text.review_path(self.workspace, 101)
+        saved = txt.read_bytes()
+        self.assertEqual(stage4.review_text.read_review_revision(txt), 1)
+        sidecar.write_text(json.dumps(data), encoding="utf8")
+        self.opening()
+        recovered = stage4.review_text.load_baseline(self.workspace, 101)
+        self.assertIs(recovered["metadata"]["prompt_settings"]["use_examples"], False)
+        self.assertEqual(txt.read_bytes(), saved)
 
     def test_open_partial_partial_done(self):
         import json

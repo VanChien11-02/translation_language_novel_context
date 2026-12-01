@@ -2,7 +2,7 @@
 import json
 import re
 
-from review_text import _digest, _identity, adds_pronoun_config
+from review_text import _digest, _identity, supplements_settings
 from s3_common import sha256_text
 from s3_import import parse_job_provenance
 from step10_unlabeled import config_to_dict
@@ -160,7 +160,9 @@ def register_review(cur, chapter_id, baseline, *, allow_supplement=True):
     validate_settings(settings)
     existing = load_review(cur, chapter_id) if row else None
     if existing and existing["prompt_settings"] != settings:
-        if not allow_supplement or not adds_pronoun_config(existing["prompt_settings"], settings):
+        if allow_supplement and settings is None:
+            return mapping, existing
+        if not allow_supplement or not supplements_settings(existing["prompt_settings"], settings):
             raise ValueError("Cấu hình prompt không khớp với phiên review đã lưu.")
         cur.execute("UPDATE dbo.ChapterReviewProgress SET PromptSettings=? WHERE ChapterId=?",
                     json.dumps(settings, ensure_ascii=False), chapter_id)

@@ -190,6 +190,19 @@ class ReviewStoreTest(unittest.TestCase):
             self.store.register_review(self.c, self.chapter, self.base)
         self.assertEqual(self.load(), expected)
 
+    def test_reopen_restores_unknown_settings_on_finalized_review(self):
+        self.base["metadata"]["prompt_settings"] = None
+        self.store.register_review(self.c, self.chapter, self.base)
+        self.changes[57]["text"] = "edited"
+        self.progress["status"] = "done"
+        self.save(0)
+        before = self.load()
+        self.assertIsNone(self.store.load_reviewed_chapters(self.c, self.book)[101]["prompt_settings"])
+        settings = dict(scope="chapter", use_prev=False, use_examples=False)
+        self.base["metadata"]["prompt_settings"] = settings
+        self.store.register_review(self.c, self.chapter, self.base)
+        self.assertEqual(self.load(), dict(before, prompt_settings=settings))
+
     def test_wrong_run_or_changed_source_or_incomplete_baseline(self):
         for key,value in [("run_id","B"),("fingerprint","a"*64),("paragraphs",self.paras[1:]),("paragraphs",[[56,"other"],self.paras[1]])]:
             other = copy.deepcopy(self.base)

@@ -57,14 +57,17 @@ def chapter_id(cur, chapter):
 
 
 def prompt_settings(path, chapter, digest):
-    defaults = dict(scope="chapter", use_prev=False, use_examples=True)
     manifest = path.with_name(path.stem.replace("pending_chunks_", "manifest_pending_", 1) + ".json")
     if not path.name.startswith("pending_chunks_") or not manifest.exists():
-        return defaults
+        return None
     data = json.loads(manifest.read_text(encoding="utf-8"))
-    if data.get("chapter", chapter) != chapter or data.get("pending_sha256", digest) != digest:
+    if ("chapter" in data and (type(data["chapter"]) is not int or data["chapter"] != chapter)
+            or "pending_sha256" in data and data["pending_sha256"] != digest):
         raise ValueError("Manifest pending không khớp chương hoặc digest.")
-    settings = defaults if defaults.keys().isdisjoint(data) else {k: data.get(k) for k in defaults}
+    fields = ("scope", "use_prev", "use_examples")
+    if not {"chapter", "pending_sha256", *fields} <= data.keys():
+        return None
+    settings = {k: data[k] for k in fields}
     if "pronoun_config" in data:
         settings["pronoun_config"] = data["pronoun_config"]
     review_store.validate_settings(settings)
@@ -94,7 +97,9 @@ def open_chapter(args):
     baseline = dict(chapter=ch, run_id=run, fingerprint=fp, paragraphs=paragraphs,
                     sha256=review_text._digest(paragraphs), metadata=metadata)
     def register(cur):
-        review_store.register_review(cur, chapter_id(cur, ch), baseline)
+        _, existing = review_store.register_review(cur, chapter_id(cur, ch), baseline)
+        if settings is None and existing:
+            metadata["prompt_settings"] = existing["prompt_settings"]
         return review_text.prepare_review(args.workspace, ch, run, fp, entries, metadata=metadata)
 
     path = s3_db.run_transaction(register, True)

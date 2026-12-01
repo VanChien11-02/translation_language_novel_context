@@ -240,6 +240,9 @@ def prepare_review(wt, val, reviewed, managed, limit):
             if any(blank(p["target"]) for p in chunk):
                 excluded += 1
                 continue
+            if not review.get("prompt_settings"):
+                raise ValueError(f"Chương {ch}: thiếu cấu hình prompt inference. Khôi phục manifest_pending_ch{ch}.json "
+                                 "của đúng gói pending rồi chạy lại stage4.py open.")
             edits = [rows[p["para"]] for p in chunk if rows[p["para"]]["status"] == "edited"]
             meaning = any(row["error_type"] == "meaning" for row in edits)
             candidates.append((ch, chunk, bool(edits), meaning))
@@ -321,8 +324,6 @@ def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled
     if reviewed is not None:
         for ch, chunk, _, _ in chosen:
             settings = reviewed[ch]["prompt_settings"]
-            if not settings:
-                raise ValueError(f"Chương {ch}: thiếu cấu hình prompt inference")
             rec, _, _ = make_record(wt, chunk, "unlabeled", "chunk", "train", rng,
                                     settings["use_prev"], settings["use_examples"], settings["scope"],
                                     S10.config_from_dict(settings["pronoun_config"]) if "pronoun_config" in settings else None)

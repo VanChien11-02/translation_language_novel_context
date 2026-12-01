@@ -549,7 +549,8 @@ class ReviewedExport(unittest.TestCase):
         ps = auto_paras(3, 3, brk_at=(1, 3))
         wt = {"paras": {3: ps}}
         rows = {p["para"]: dict(text="approved", status="accepted", error_type=None) for p in ps}
-        chosen, _ = E.prepare_review(wt, {}, {3: dict(paragraphs=rows)}, {3}, None)
+        review = dict(paragraphs=rows, prompt_settings=dict(scope="chapter", use_prev=False, use_examples=True))
+        chosen, _ = E.prepare_review(wt, {}, {3: review}, {3}, None)
         self.assertEqual([[p["para"] for p in chunk] for _, chunk, _, _ in chosen], [[1, 2], [3]])
 
     def test_reviewed_replay_and_val_hashes(self):
@@ -577,6 +578,10 @@ class ReviewedExport(unittest.TestCase):
         def run(limit=None):
             return E.build_all(*args, reviewed=reviews, managed={1, 2, 3}, review_limit=limit)
         out, stats = run()
+        reviews[3]["prompt_settings"] = None
+        with self.assertRaisesRegex(ValueError, r"manifest_pending_ch3\.json.*stage4\.py open"):
+            run(0)
+        reviews[3]["prompt_settings"] = settings
         self.assertEqual(stats["review"]["eligible"], dict(total=3, edited=2, meaning=1))
         self.assertEqual(stats["review"]["selected"], stats["review"]["eligible"])
         self.assertEqual(stats["review"]["excluded"], 1)

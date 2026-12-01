@@ -64,7 +64,9 @@ def load_baseline(directory: Path, chapter: int) -> dict:
     return baseline
 
 
-def adds_pronoun_config(old, new):
+def supplements_settings(old, new):
+    if old is None:
+        return isinstance(new, dict)
     return (isinstance(old, dict) and isinstance(new, dict) and "pronoun_config" not in old
             and isinstance(new.get("pronoun_config"), dict)
             and _json(old | {"pronoun_config": new["pronoun_config"]}) == _json(new))
@@ -126,7 +128,7 @@ def prepare_review(directory: Path, chapter: int, run_id: str, fingerprint: str,
         if _json(existing.get("metadata")) != _json(metadata):
             old = existing.get("metadata")
             if (not isinstance(old, dict) or not isinstance(metadata, dict)
-                    or not adds_pronoun_config(old.get("prompt_settings"), metadata.get("prompt_settings"))
+                    or not supplements_settings(old.get("prompt_settings"), metadata.get("prompt_settings"))
                     or _json(old | {"prompt_settings": metadata["prompt_settings"]}) != _json(metadata)):
                 raise ValueError(f"Metadata bản máy chương {chapter} không khớp với run {run_id}.")
             existing["metadata"] = metadata
