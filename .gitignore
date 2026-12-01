@@ -10,3 +10,5 @@ docs/
 src/PREPARE_DATA_TRAIN/study/
 src/PREPARE_DATA_TRAIN/legacy/
 data/
+graphify-out/
+.codex/
