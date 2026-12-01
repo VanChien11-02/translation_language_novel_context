@@ -555,7 +555,7 @@ class ReviewedExport(unittest.TestCase):
 
     def test_reviewed_replay_and_val_hashes(self):
         from pathlib import Path
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "FINE-TUNE_MODEL/set_up_kaggle"))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "FINE_TUNE_MODEL" / "set_up_kaggle"))
         from data_select import select_train
         w = make_world()
         w["paras"] = {ch: auto_paras(ch, 1) for ch in range(10, 16)}
