@@ -261,8 +261,8 @@ def main():
             f.write(json.dumps(s, ensure_ascii=False) + "\n")
     if sync:
         sync.push_file(results_path)
+        sync.push_file(os.path.join(out, "samples.jsonl"))
     print(f"xong: {out}  (train {train_sec}s, đỉnh VRAM {peak_gb} GB)")
-
 
 if __name__ == "__main__":
     main()
