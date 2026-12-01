@@ -1,0 +1,157 @@
+"""SQL Server persistence for the current human review of a chapter."""
+import json
+import re
+
+from review_text import _identity
+from s3_common import sha256_text
+from s3_import import parse_job_provenance
+
+
+def _machine_rows(cur, chapter_id, lock=""):
+    return cur.execute(f"""
+        SELECT t.ChunkId,t.ParaStart,t.ParaEnd,t.TargetVI,t.SourceEN,t.SourceHash,
+               t.ModelVersionId,j.ModelVersionId,j.Notes,j.JobStatus,j.JobId
+        FROM dbo.TranslationChunks t{lock}
+        LEFT JOIN dbo.TranslationJobs j{lock} ON j.JobId=t.LastJobId AND j.ChapterId=t.ChapterId
+        WHERE t.ChapterId=? ORDER BY t.ParaStart""", chapter_id).fetchall()
+
+
+def _targets(start, end, target):
+    marks = list(re.finditer(r"(?m)^\[P([0-9]+)\] ", target))
+    if (start is None or end is None or not marks or marks[0].start() != 0
+            or [int(m[1]) for m in marks] != list(range(start, end))):
+        raise ValueError("TargetVI hoặc phạm vi đoạn của chunk không hợp lệ.")
+    return [target[m.end():marks[i+1].start()-1 if i+1 < len(marks) else len(target)]
+            for i, m in enumerate(marks)]
+
+
+def verify_baseline(cur, chapter_id, baseline, *, _lock=""):
+    """Verify every source and imported target. Return ParaIndex -> (ParagraphId, ChunkId, ModelVersionId)."""
+    _identity(baseline)
+    rows = cur.execute(f"""
+        SELECT c.ChapterNumber,p.ParaIndex,p.ParagraphId,p.SourceEN
+        FROM dbo.Chapters c{_lock} JOIN dbo.ChapterParagraphs p{_lock}
+        ON p.ChapterId=c.ChapterId AND p.BookId=c.BookId AND p.ChapterNumber=c.ChapterNumber
+        WHERE c.ChapterId=? ORDER BY p.ParaIndex""", chapter_id).fetchall()
+    if not rows or rows[0][0] != baseline["chapter"] or [r[1] for r in rows] != [p[0] for p in baseline["paragraphs"]]:
+        raise ValueError("Danh sách ID đoạn không khớp toàn bộ chương trong DB.")
+    sources = {i: (pid, en) for _, i, pid, en in rows}
+    metadata = baseline.get("metadata", {})
+    mapping, machine, jobs = {}, [], set()
+    for chunk, start, end, target, source, digest, model, job_model, notes, status, job in _machine_rows(cur, chapter_id, _lock):
+        provenance = parse_job_provenance(notes)
+        if (not provenance or status != "imported" or not model or model != job_model
+                or model != provenance["model_version_id"] or model != metadata.get("model_version_id", model)
+                or provenance["run_id"] != baseline["run_id"] or provenance["run_fingerprint"] != baseline["fingerprint"]
+                or provenance["pending_sha256"] != metadata.get("pending_sha256", provenance["pending_sha256"])):
+            raise ValueError("Run, model hoặc provenance của job không khớp bản máy.")
+        jobs.add(job)
+        texts = _targets(start, end, target)
+        if any(i not in sources for i in range(start, end)):
+            raise ValueError("Phạm vi chunk không khớp đoạn trong chương.")
+        if source != "\n".join(sources[i][1] for i in range(start, end)) or sha256_text(source) != digest:
+            raise ValueError("Nguồn chương đã thay đổi so với chunk nhập.")
+        for i, text in enumerate(texts, start):
+            mapping[i] = sources[i][0], chunk, model
+            machine.append([i, text])
+    if len(jobs) != 1 or machine != baseline["paragraphs"]:
+        raise ValueError("Nội dung, thứ tự đoạn hoặc job nhập không khớp bản máy.")
+    return mapping
+
+
+def load_review(cur, chapter_id):
+    row = cur.execute("""
+        SELECT RunId,RunFingerprint,BaselineHash,ReadUpto,ReviewStatus,Revision,PromptSettings
+        FROM dbo.ChapterReviewProgress WHERE ChapterId=?""", chapter_id).fetchone()
+    if row is None:
+        return None
+    run, fingerprint, digest, upto, status, revision, settings = row
+    targets = {}
+    for _, start, end, target, *_ in _machine_rows(cur, chapter_id):
+        targets.update(enumerate(_targets(start, end, target), start))
+    links = cur.execute("""
+        SELECT p.ParaIndex,l.Flagged,l.ModelVersionId,c.CorrectionId,c.CorrectedVI,c.ErrorType
+        FROM dbo.ChapterReviewParagraphs l JOIN dbo.ChapterParagraphs p ON p.ParagraphId=l.ParagraphId
+        LEFT JOIN dbo.TranslationCorrections c ON c.CorrectionId=l.CorrectionId
+        WHERE l.ChapterId=? AND l.RunId=? AND l.RunFingerprint=? AND l.BaselineHash=?""",
+        chapter_id, run, fingerprint, digest).fetchall()
+    return dict(run_id=run, fingerprint=fingerprint, sha256=digest, read_upto=upto, status=status,
+                revision=revision, prompt_settings=json.loads(settings) if settings else None,
+                paragraphs={i: dict(text=corrected if cid else targets[i], flagged=bool(flag), error_type=error,
+                                    correction_id=cid, model_version_id=model)
+                            for i, flag, model, cid, corrected, error in links})
+
+
+def persist_review(cur, chapter_id, baseline, expected_revision, changes, progress):
+    if cur.connection.autocommit:
+        raise ValueError("Cần transaction do caller quản lý.")
+    cur.execute("IF @@TRANCOUNT=0 BEGIN TRANSACTION")
+    cur.execute("SAVE TRANSACTION stage4_save")
+    try:
+        return _persist(cur, chapter_id, baseline, expected_revision, changes, progress)
+    except Exception:
+        if cur.execute("SELECT XACT_STATE()").fetchval() == 1:
+            cur.execute("ROLLBACK TRANSACTION stage4_save")
+        raise
+
+
+def _persist(cur, chapter_id, baseline, expected_revision, changes, progress):
+    row = cur.execute("""
+        SELECT Revision,RunId,RunFingerprint,BaselineHash FROM dbo.ChapterReviewProgress WITH (UPDLOCK,HOLDLOCK)
+        WHERE ChapterId=?""", chapter_id).fetchone()
+    identity = (baseline["run_id"], baseline["fingerprint"], baseline["sha256"])
+    if expected_revision != (row[0] if row else 0) or (row and tuple(row[1:]) != identity):
+        raise ValueError("File review cũ hoặc sai run. Hãy đối chiếu revision trước khi lưu.")
+    mapping = verify_baseline(cur, chapter_id, baseline, _lock=" WITH (UPDLOCK,HOLDLOCK)")
+    upto, status = progress["read_upto"], progress["status"]
+    if (set(changes) != mapping.keys() or status not in ("in_progress","done")
+            or (upto is not None and (type(upto) is not int or upto not in mapping))
+            or (status == "done" and upto is None)):
+        raise ValueError("Danh sách đoạn hoặc tiến độ review không hợp lệ.")
+    settings = baseline.get("metadata", {}).get("prompt_settings")
+    if settings is not None and (not isinstance(settings, dict) or settings.get("scope") not in ("chapter","chunk")
+            or any(type(settings.get(k)) is not bool for k in ("use_prev","use_examples"))
+            or set(settings) != {"scope","use_prev","use_examples"}):
+        raise ValueError("Cấu hình prompt không hợp lệ.")
+    existing = load_review(cur, chapter_id)
+    for i, machine in baseline["paragraphs"]:
+        pid, chunk, model = mapping[i]
+        val = changes[i]
+        text, flag, error = val["text"], val["flagged"], val.get("error_type")
+        if (not isinstance(text, str) or not text.strip() or type(flag) is not bool
+                or error not in (None,"pronoun","emotion","terminology","meaning","style","missing","other")
+                or (status == "done" and i > upto and not flag)):
+            raise ValueError(f"Trạng thái, nội dung hoặc loại lỗi đoạn {i} không hợp lệ.")
+        old = existing["paragraphs"].get(i) if existing else None
+        cid = old["correction_id"] if old else None
+        if text != machine or error is not None:
+            if cid is None:
+                cid = cur.execute("""
+                    INSERT dbo.TranslationCorrections(ChunkId,ParagraphId,DraftVI,CorrectedVI,ErrorType)
+                    OUTPUT inserted.CorrectionId VALUES (?,?,?,?,?)""", chunk,pid,machine,text,error).fetchval()
+            elif (old["text"],old["error_type"]) != (text,error):
+                cur.execute("UPDATE dbo.TranslationCorrections SET CorrectedVI=?,ErrorType=? WHERE CorrectionId=?",
+                            text,error,cid)
+        else:
+            cid = None
+        if old is None:
+            cur.execute("""INSERT dbo.ChapterReviewParagraphs
+                (ChapterId,RunId,RunFingerprint,BaselineHash,ParagraphId,ModelVersionId,CorrectionId,Flagged)
+                VALUES (?,?,?,?,?,?,?,?)""", chapter_id,*identity,pid,model,cid,flag)
+        elif (old["flagged"],old["correction_id"]) != (flag,cid):
+            cur.execute("""UPDATE dbo.ChapterReviewParagraphs SET Flagged=?,CorrectionId=?
+                WHERE ChapterId=? AND RunId=? AND RunFingerprint=? AND BaselineHash=? AND ParagraphId=?""",
+                flag,cid,chapter_id,*identity,pid)
+            if cid is None and old["correction_id"] is not None:
+                cur.execute("DELETE dbo.TranslationCorrections WHERE CorrectionId=?",old["correction_id"])
+    revision = expected_revision + 1
+    settings_json = json.dumps(settings) if settings is not None else None
+    if row:
+        cur.execute("""UPDATE dbo.ChapterReviewProgress SET ReadUpto=?,ReviewStatus=?,Revision=?,
+                    SavedAt=SYSUTCDATETIME(),PromptSettings=? WHERE ChapterId=?""",
+                    upto,status,revision,settings_json,chapter_id)
+    else:
+        cur.execute("""INSERT dbo.ChapterReviewProgress
+                    (ChapterId,RunId,RunFingerprint,BaselineHash,ReadUpto,ReviewStatus,Revision,PromptSettings)
+                    VALUES (?,?,?,?,?,?,?,?)""",chapter_id,*identity,upto,status,revision,settings_json)
+    return revision
