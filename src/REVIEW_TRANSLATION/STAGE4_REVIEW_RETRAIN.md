@@ -1,5 +1,26 @@
 # Stage 4 · Review chunk sai và học lại (chế độ luyện)
 
+## Đọc và chốt cả chương bằng TXT
+
+Từ thư mục gốc, sau khi import bản dịch strict của Stage 3 vào SQL Server, dùng cùng sách (BOOK_KEY) và thư mục review cho các lần mở/lưu. Cài migration `sql/stage4_review.sql` nếu DB chưa có bảng review.
+
+```powershell
+python src/REVIEW_TRANSLATION/stage4.py open --chapter 101 --pending out --translated runs/with_rules --workspace output/review/blue-archive
+python src/REVIEW_TRANSLATION/stage4.py save --chapter 101 --workspace output/review/blue-archive --upto 57 --flag 58 --error 62=meaning
+python src/REVIEW_TRANSLATION/stage4.py save --chapter 101 --workspace output/review/blue-archive --unflag 58
+python src/REVIEW_TRANSLATION/stage4.py save --chapter 101 --workspace output/review/blue-archive --upto 62 --done
+```
+
+`open` nhận thêm `--run ID --run-fingerprint SHA` để chọn một lần dịch. Mở file có đuôi `_review.txt` ở đường dẫn lệnh in ra. Giữ nguyên hai dòng đầu, ID và thứ tự đoạn. Chỉ sửa nội dung tiếng Việt. Trong cùng một đoạn, thêm `\` trước dòng tiếp nối có dạng tham chiếu như `[101-58] ...`, dòng `***`, hoặc một dấu `\` đầu dòng cần giữ nguyên. Ví dụ nhập `\***` để lưu ba dấu sao trong lời dịch. Để tạo dấu gạch chéo đầu dòng, nhập hai dấu `\\`. File baseline JSON lưu bản máy để đối chiếu.
+
+Ví dụ fixture chương 101 chạy từ đoạn 57 đến 62. Khi mở, terminal in `meaning_check [101-57] · kiểm tra phủ định` rồi in đường dẫn TXT. Sửa “Tôi đọc sách.” thành “Em đọc sách.” ở đoạn 62. Lần lưu đầu in `Cảnh báo [101-62] đã sửa sau mốc 57.` và `Chương 101 · in_progress · mốc 57 · revision 1`. Các gợi ý xưng hô in ID và câu còn dùng “tôi” để người đọc tự quyết định. Nếu nhiều đoạn cùng sai một cặp, kiểm tra `pronoun_rules.csv` trước khi dịch lại trong run mới.
+
+Bỏ `--upto` để giữ mốc. Khi lùi mốc, trả lời `y` để xác nhận. Lặp `--flag ID`, `--unflag ID` và `--error ID=mã` khi cần. Mã lỗi gồm `pronoun`, `terminology`, `missing` (thiếu/lặp), `style`, `meaning`, `other`. Các đoạn sửa sau mốc vẫn lưu. Các chunk chỉ đủ điều kiện train sau khi chốt và chỉ khi mọi đoạn thuộc chunk đã được chấp nhận hoặc sửa.
+
+Chương chưa từng lưu có thể chốt bằng `save --chapter 101 --done`. Sau lần lưu đầu, cần truyền rõ ID cuối cùng nếu mốc chưa ở cuối. Khi muốn chốt sớm, dùng `--upto 57 --done --force`. Fixture khi chốt sớm in `Chương 101 · done · mốc 57 · revision 3`; từ đoạn 58 đến 62 đều có cờ, bản sửa ở 62 vẫn còn. Có thể chạy lại lệnh chốt y hệt.
+
+## Quy trình Excel và luyện lại đã có
+
 > Tài liệu đọc để hiểu toàn bộ Stage 4. Khớp với template **v2** và các lệnh `review-export`, `review-import`, `train-status`, `compare-models`, `import-model`, `export-train` trong `ctx.py`.
 > Đọc kèm `PROJECT_BLUEPRINT.md` (lộ trình, module) và `STAGE3_NEW_CHAPTER.md` (nơi sinh ra bản nháp và file đọc có số đoạn).
 
