@@ -86,9 +86,33 @@ def load_review(cur, chapter_id):
         raise ValueError("Liên kết đoạn hoặc model không khớp với review đã lưu.")
     return dict(run_id=run, fingerprint=fingerprint, sha256=digest, read_upto=upto, status=status,
                 revision=revision, prompt_settings=json.loads(settings) if settings else None,
-                paragraphs={i: dict(text=corrected if cid else targets[i], flagged=bool(flag), error_type=error,
+                paragraphs={i: dict(text=corrected if cid else targets[i], machine_text=targets[i], flagged=bool(flag), error_type=error,
                                     correction_id=cid, model_version_id=model)
                             for i, flag, model, cid, corrected, error, _ in links})
+
+
+def managed_chapters(cur, book_id):
+    return cur.execute("""SELECT c.ChapterNumber,c.ChapterId,r.ReviewStatus
+        FROM dbo.Chapters c JOIN dbo.ChapterReviewProgress r WITH (HOLDLOCK) ON r.ChapterId=c.ChapterId
+        WHERE c.BookId=? ORDER BY c.ChapterNumber""", book_id).fetchall()
+
+
+def load_reviewed_chapters(cur, book_id):
+    """Return verified, finalized targets keyed by chapter number and paragraph index."""
+    chapters = {}
+    for number, chapter_id, status in managed_chapters(cur, book_id):
+        if status != "done":
+            continue
+        review = load_review(cur, chapter_id)
+        paragraphs = {}
+        for i, p in review["paragraphs"].items():
+            edited = p["text"] != p["machine_text"]
+            state = "edited" if edited else "accepted"
+            if p["flagged"] or i > review["read_upto"]:
+                state = "flagged"
+            paragraphs[i] = dict(status=state, text=p["text"], error_type=p["error_type"])
+        chapters[number] = dict(paragraphs=paragraphs, prompt_settings=review["prompt_settings"])
+    return chapters
 
 
 def persist_review(cur, chapter_id, baseline, expected_revision, changes, progress):

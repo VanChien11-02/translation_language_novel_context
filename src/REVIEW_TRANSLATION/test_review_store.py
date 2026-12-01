@@ -41,6 +41,7 @@ class ReviewStoreTest(unittest.TestCase):
         self.c = c = self.db.cursor()
         self.assertEqual(c.execute("SELECT DB_NAME()").fetchval(), "ContextTranslate_Stage4_Test")
         book = c.execute("INSERT dbo.Books(BookKey,Title) OUTPUT inserted.BookId VALUES (?, 'test')", str(uuid.uuid4())).fetchval()
+        self.book = book
         self.chapter = c.execute("INSERT dbo.Chapters(BookId,ChapterNumber) OUTPUT inserted.ChapterId VALUES (?,101)", book).fetchval()
         model = c.execute("INSERT dbo.ModelVersions(BaseModel,TemplateVersion) OUTPUT inserted.ModelVersionId VALUES ('test','v1')").fetchval()
         self.paras = [[56, "first"], [57, "second"]]
@@ -104,6 +105,21 @@ class ReviewStoreTest(unittest.TestCase):
         self.assertEqual(self.c.execute("SELECT CorrectedVI FROM dbo.TranslationCorrections WHERE CorrectionId=?",self.legacy).fetchval(),"excel")
         self.assertEqual(self.c.execute("SELECT TargetVI FROM dbo.TranslationChunks WHERE ChapterId=?",self.chapter).fetchval(),"[P56] first\n[P57] second")
         self.assertEqual([tuple(r) for r in self.c.execute("SELECT IsConfirmed,TargetVI FROM dbo.ChapterParagraphs WHERE ChapterId=?",self.chapter)],[(False,None)]*2)
+
+    def test_finalized_export_compares_actual_text(self):
+        self.changes[56]["error_type"] = "meaning"
+        self.changes[57].update(text="edit", error_type="meaning")
+        self.save(0)
+        self.assertEqual(self.store.load_reviewed_chapters(self.c, self.book), {})
+        self.assertEqual([tuple(r) for r in self.store.managed_chapters(self.c, self.book)],
+                         [(101, self.chapter, "in_progress")])
+        self.progress["status"] = "done"
+        self.save(1)
+        result = self.store.load_reviewed_chapters(self.c, self.book)[101]
+        self.assertEqual(result["paragraphs"], {
+            56: dict(text="first", status="accepted", error_type="meaning"),
+            57: dict(text="edit", status="edited", error_type="meaning")})
+        self.assertEqual(result["prompt_settings"], self.base["metadata"]["prompt_settings"])
 
     def test_failure_after_correction_rolls_back_save_only(self):
         self.save(0)

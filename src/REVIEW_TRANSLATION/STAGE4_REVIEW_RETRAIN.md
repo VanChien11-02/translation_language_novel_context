@@ -19,6 +19,19 @@ Bỏ `--upto` để giữ mốc. Khi lùi mốc, trả lời `y` để xác nh�
 
 Chương chưa từng lưu có thể chốt bằng `save --chapter 101 --done`. Sau lần lưu đầu, cần truyền rõ ID cuối cùng nếu mốc chưa ở cuối. Khi muốn chốt sớm, dùng `--upto 57 --done --force`. Fixture khi chốt sớm in `Chương 101 · done · mốc 57 · revision 3`; từ đoạn 58 đến 62 đều có cờ, bản sửa ở 62 vẫn còn. Có thể chạy lại lệnh chốt y hệt.
 
+### Xuất dữ liệu TXT đã chốt và chọn replay
+
+Dùng lại chính xác `--val` của bundle đang so sánh. Ví dụ chương 101 là chương mới và preset, rank khớp adapter cũ:
+
+```powershell
+python src/PREPARE_DATA_TRAIN/steps/step12_export.py --out output/stage4-export --val "2:78-" --include-reviewed
+python src/FINE-TUNE_MODEL/set_up_kaggle/compare_models.py --model qwen3-4b --rank 16 --data-dir output/stage4-export/drive_bundle --styles labeled,unlabeled --train-chapters 101 --init-adapter runs/previous/adapter --replay-frac 0.25 --seed 13
+```
+
+Lệnh đầu xuất một mẫu unlabeled cho mỗi chunk đủ điều kiện của chương đã chốt, dùng cấu hình prev/examples/scope đã lưu lúc mở chương. Mọi chương review có mặt trong danh sách val đều bị loại khỏi train. `--review-limit N` giới hạn chunk mới và ưu tiên chunk có bản sửa do người đọc gắn `meaning`. Xem số đủ điều kiện, bị loại, thực xuất trong `export_report.md`.
+
+Lệnh thứ hai chạy trên máy train. Thay danh sách chương bằng các chương mới của đợt này. Replay lấy 25% số mẫu cũ còn lại sau lọc kiểu. Trong fixture CPU, export tạo 3 chunk mới (2 có sửa, 1 có sửa nghĩa) và 8 mẫu cũ. Selector lấy 3 mới + 2 replay; với limit 1, export chỉ ghi 1 chunk mới có sửa nghĩa.
+
 ## Quy trình Excel và luyện lại đã có
 
 > Tài liệu đọc để hiểu toàn bộ Stage 4. Khớp với template **v2** và các lệnh `review-export`, `review-import`, `train-status`, `compare-models`, `import-model`, `export-train` trong `ctx.py`.

@@ -543,5 +543,64 @@ class ManifestExtra(unittest.TestCase):
         self.assertEqual(man["auto_policy"]["offsets"], [0])
 
 
+
+class ReviewedExport(unittest.TestCase):
+    def test_preserve_stage3_scene_boundaries(self):
+        ps = auto_paras(3, 3, brk_at=(1, 3))
+        wt = {"paras": {3: ps}}
+        rows = {p["para"]: dict(text="approved", status="accepted", error_type=None) for p in ps}
+        chosen, _ = E.prepare_review(wt, {}, {3: dict(paragraphs=rows)}, {3}, None)
+        self.assertEqual([[p["para"] for p in chunk] for _, chunk, _, _ in chosen], [[1, 2], [3]])
+
+    def test_reviewed_replay_and_val_hashes(self):
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "FINE-TUNE_MODEL/set_up_kaggle"))
+        from data_select import select_train
+        w = make_world()
+        w["paras"] = {ch: auto_paras(ch, 1) for ch in range(10, 16)}
+        w["paras"][1] = hand_paras(1, 2)
+        w["paras"][2] = hand_paras(2, 1)
+        w["paras"][3] = auto_paras(3, 8)
+        for p in w["paras"][1] + w["paras"][2]:
+            p.update(target="SECRET", mode="speech", spk_id=1)
+        for i, p in enumerate(w["paras"][3], 51):
+            p.update(para=i, source="Sensei, " + "abcdefgh " * 95, target="DRAFT", flags="meaning_check")
+        settings = dict(scope="chunk", use_prev=True, use_examples=True)
+        rows = {i: dict(status="accepted", text=f"approved {i}", error_type=None) for i in range(51, 59)}
+        rows[53].update(status="edited")
+        rows[55].update(status="flagged", text="SECRET")
+        for i in (57, 58):
+            rows[i].update(status="edited", error_type="meaning")
+        reviews = {3: dict(prompt_settings=settings, paragraphs=rows), 1: {}}
+        args = w, E.parse_val("1:2-"), ("unlabeled",), "chapter"
+        base, _ = E.build_all(*args)
+        def run(limit=None):
+            return E.build_all(*args, reviewed=reviews, managed={1, 2, 3}, review_limit=limit)
+        out, stats = run()
+        self.assertEqual(stats["review"]["eligible"], dict(total=3, edited=2, meaning=1))
+        self.assertEqual(stats["review"]["selected"], stats["review"]["eligible"])
+        self.assertEqual(stats["review"]["excluded"], 1)
+        new = ch_records(out, 3)
+        self.assertEqual([r["para_start"] for r in new], [51, 53, 57])
+        self.assertTrue(all(r["style"] == "unlabeled" for r in new))
+        self.assertEqual(new[-1]["target"], ["approved 57", "approved 58"])
+        self.assertIsNone(new[-1]["prev"])
+        self.assertIsNone(new[0]["examples"])
+        self.assertEqual(new[1]["prev"]["target"], ["approved 51", "approved 52"])
+        self.assertNotIn("SECRET", json.dumps(out["train"]))
+        limited, stats = run(1)
+        self.assertEqual(stats["review"]["selected"], dict(total=1, edited=1, meaning=1))
+        self.assertEqual(ch_records(limited, 3), new[-1:])
+        self.assertEqual(run(1)[0], limited)
+        chosen, counts = select_train(out["train"], {3}, .25, 13)
+        self.assertEqual(counts, dict(new=3, old_pool=8, replay=2))
+        self.assertEqual(chosen, select_train(out["train"], {3}, .25, 13)[0])
+        self.assertNotIn(1, {r["chapter"] for r in chosen})
+        with tempfile.TemporaryDirectory() as d:
+            for k, records in enumerate((base, out)):
+                E.write_files(os.path.join(d, str(k)), records, "", "1:2-", ("unlabeled",), "chapter")
+            for name in ("val.jsonl", "val_labeled.jsonl"):
+                self.assertEqual(sha(os.path.join(d, "0", name)), sha(os.path.join(d, "1", name)))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
