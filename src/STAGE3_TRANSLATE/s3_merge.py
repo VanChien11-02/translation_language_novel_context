@@ -109,6 +109,8 @@ def merge_chapter(chapter, rows, pending, expected_fp=None, trust_legacy=False, 
             items = [(lo, f"{MISSING} (đoạn {lo}-{hi})", "missing")]
         for i, (num, text, kind_) in enumerate(items):
             entries.append(dict(para=num, text=text, kind=kind_, scene_before=scene and i == 0))
+            if preview:
+                entries[-1]["preview"] = True
         ref = row or {}
         legacy = bool(ok and V.is_legacy(ref))
         if ok and (downgrade := qa_downgrade(ref)):
