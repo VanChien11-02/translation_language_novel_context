@@ -75,7 +75,7 @@ python s3_translate.py --pending pending_chunks_ch101.jsonl --out translated_chu
 
 - Chưa chạy trên GPU: `load_model`, `make_generate`, `LoopStop` bám theo `compare_models.py` nhưng cần chạy thử trên Colab.
 - Mọi ngưỡng trong `CheckConfig` và `tail_repeats` là đề xuất, cần hiệu chỉnh trên val.
-- `model_adapter.py` và `quality_checks.py` phải nằm trong `src/shared` hoặc `src/FINE-TUNE_MODEL` (hoặc cùng thư mục với package).
+- `model_adapter.py` và `quality_checks.py` phải nằm trong `src/shared` hoặc `src/FINE_TUNE_MODEL/set_up_kaggle` (hoặc cùng thư mục với package).
 - Các test tích hợp `s3_import` chạy trên SQL Server với DB riêng `ContextTranslate_s3_test`. Khi vận hành, chạy dry-run và xác nhận backup trước lần `--apply` đầu tiên trên DB thật. `s3_merge` đã thử trên file chương 91 thật.
 - Đợt A (định danh lần chạy, validator dùng chung) mới test bằng dữ liệu giả; chưa chạy trên Colab.
 - Chưa có Stage 4 (bảng sửa lỗi theo tham chiếu `[N-đoạn]`, nhập sửa vào `TranslationCorrections`) và huấn luyện lại.

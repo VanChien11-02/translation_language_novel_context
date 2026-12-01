@@ -58,7 +58,7 @@ Quy tắc dễ nhớ: **pending là ảnh chụp ngữ cảnh tại lúc xuất.
 
 **Bỏ qua:**
 - `src/TRANSLATION_CHAPTER/` (toàn bộ: notebook 01/02, `ctx.py` 1260 dòng, `infer_utils.py`, bản chép `translation_qa.py`).
-- `src/FINE-TUNE_MODEL/ctx.py` (2047 dòng, các lệnh `ingest`, `export-pending`, `import-translated`, `merge` cũ): đã được thay bằng `s3_ingest`, `s3_export_pending`, `s3_import`, `s3_merge`.
+- `src/FINE_TUNE_MODEL/ctx.py` (2047 dòng, các lệnh `ingest`, `export-pending`, `import-translated`, `merge` cũ): đã được thay bằng `s3_ingest`, `s3_export_pending`, `s3_import`, `s3_merge`.
 
 > **Không sửa `prompt_template.py` và `para_mode.py`** sau khi train. Stage 3 so băm hai file này với `manifest.json` của bundle train; lệch là từ chối chạy (`CompatError`), vì dịch với prompt khác lúc train sẽ tệ mà không báo lỗi.
 

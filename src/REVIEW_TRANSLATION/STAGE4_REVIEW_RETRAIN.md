@@ -25,7 +25,7 @@ Dùng lại chính xác `--val` của bundle đang so sánh. Ví dụ chương 1
 
 ```powershell
 python src/PREPARE_DATA_TRAIN/steps/step12_export.py --out output/stage4-export --val "2:78-" --include-reviewed
-python src/FINE-TUNE_MODEL/set_up_kaggle/compare_models.py --model qwen3-4b --rank 16 --data-dir output/stage4-export/drive_bundle --styles labeled,unlabeled --train-chapters 101 --init-adapter runs/previous/adapter --replay-frac 0.25 --seed 13
+python src/FINE_TUNE_MODEL/set_up_kaggle/compare_models.py --model qwen3-4b --rank 16 --data-dir output/stage4-export/drive_bundle --styles labeled,unlabeled --train-chapters 101 --init-adapter runs/previous/adapter --replay-frac 0.25 --seed 13
 ```
 
 Ngay sau khi mở chương thành công, revision 0 loại chương khỏi nguồn train cũ. Lệnh đầu xuất một mẫu unlabeled cho mỗi chunk đủ điều kiện của chương đã chốt, dùng cấu hình prev/examples/scope và pronoun_config đã lưu lúc mở chương. Nếu thiếu manifest_pending_chN.json hoặc manifest thiếu digest hay cấu hình prompt, vẫn có thể đọc, sửa và chốt chương. Trước khi xuất chunk của chương đó, khôi phục manifest gốc cạnh pending_chunks_chN.jsonl rồi chạy lại stage4.py open với cùng run và workspace. Mọi chương review có mặt trong danh sách val đều bị loại khỏi train. `--review-limit N` giới hạn chunk mới và ưu tiên chunk có bản sửa do người đọc gắn `meaning`. Xem số đủ điều kiện, bị loại, thực xuất trong `export_report.md`.

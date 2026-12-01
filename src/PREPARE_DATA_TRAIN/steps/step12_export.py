@@ -411,9 +411,9 @@ def write_files(out_dir, out, report, val_spec, styles, scope, extra=None):
         shas[name] = _file_sha256(path)
     tpl = os.path.join(bundle, "prompt_template.py")
     shutil.copyfile(PT.__file__, tpl)
-    # file dùng chung: lấy từ src/shared (bản chuẩn); chỉ khi shared chưa có thì mới tìm ở FINE-TUNE_MODEL
+    # file dùng chung: lấy từ src/shared (bản chuẩn); chỉ khi shared chưa có thì mới tìm ở FINE_TUNE_MODEL/set_up_kaggle
     shared_dir = os.path.dirname(os.path.abspath(PM.__file__))
-    ft_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "FINE-TUNE_MODEL"))
+    ft_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "FINE_TUNE_MODEL", "set_up_kaggle"))
     for extra_py in ("pronoun_qa.py", "train_utils.py", "para_mode.py"):
         for src_dir in (shared_dir, ft_dir):
             src_py = os.path.join(src_dir, extra_py)
