@@ -23,6 +23,8 @@ import json
 import os
 import random
 import shutil
+import sys
+from pathlib import Path
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, replace
 
@@ -197,10 +199,10 @@ def chapter_scope_text(w, chunk, scope):
     return "\n".join(p["source"] for p in w["paras"][ch] if not (a <= p["para"] <= b))
 
 
-def make_record(w, chunk, style, gran, split, rng, prev_prob, ex_prob, scope):
+def make_record(w, chunk, style, gran, split, rng, prev_prob, ex_prob, scope, cfg=None):
     labeled = style == "labeled"
     use_prev, use_ex = rng.random() < prev_prob, rng.random() < ex_prob
-    msgs, ctx, extra = render_full(w, chunk, labeled, True, chapter_scope_text(w, chunk, scope), use_prev, use_ex)
+    msgs, ctx, extra = render_full(w, chunk, labeled, True, chapter_scope_text(w, chunk, scope), use_prev, use_ex, cfg)
     paras = para_records(chunk) if labeled else para_records_unlabeled(chunk, w)
     prev, ex = extra["prev"], as_examples(extra["examples"])
     assert msgs[1]["content"] == PT.render_user(ctx, paras, prev, ex), "prompt dựng khác template"
@@ -215,7 +217,46 @@ def make_record(w, chunk, style, gran, split, rng, prev_prob, ex_prob, scope):
     return rec, extra, missing
 
 
-def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled_val=False):
+def prepare_review(wt, val, reviewed, managed, limit):
+    if limit is not None and limit < 0:
+        raise ValueError("--review-limit phải >= 0")
+    candidates = []
+    excluded = 0
+    for ch in sorted(managed):
+        review = reviewed.get(ch) if ch not in val else None
+        rows = review["paragraphs"] if review else {}
+        paras = wt["paras"][ch]
+        if review and [p["para"] for p in paras] != sorted(rows):
+            raise ValueError(f"Chương {ch}: các ID đoạn export không khớp review")
+        safe = []
+        for p in paras:
+            row = rows.get(p["para"])
+            approved = row and row["status"] in ("accepted", "edited")
+            safe.append(dict(p, target=row["text"] if approved else None, conf=bool(approved and p["conf"])))
+        wt["paras"][ch] = safe
+        if not review:
+            continue
+        for chunk in chunk_paras(safe):
+            if any(blank(p["target"]) for p in chunk):
+                excluded += 1
+                continue
+            if not review.get("prompt_settings"):
+                raise ValueError(f"Chương {ch}: thiếu cấu hình prompt inference. Khôi phục manifest_pending_ch{ch}.json "
+                                 "của đúng gói pending rồi chạy lại stage4.py open.")
+            edits = [rows[p["para"]] for p in chunk if rows[p["para"]]["status"] == "edited"]
+            meaning = any(row["error_type"] == "meaning" for row in edits)
+            candidates.append((ch, chunk, bool(edits), meaning))
+    def counts(items):
+        return dict(total=len(items), edited=sum(item[2] for item in items), meaning=sum(item[3] for item in items))
+    chosen = candidates
+    if limit is not None:
+        chosen = sorted(candidates, key=lambda item: not item[3])[:limit]
+        chosen.sort(key=lambda item: (item[0], item[1][0]["para"]))
+    return chosen, dict(eligible=counts(candidates), selected=counts(chosen), excluded=excluded)
+
+
+def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled_val=False,
+              *, reviewed=None, managed=(), review_limit=None):
     rng = random.Random(SEED)
     wt = train_world(w, val)
     missing_val = sorted(ch for ch in val if ch not in w["paras"])
@@ -245,6 +286,9 @@ def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled
     out = {"train": [], "val": [], "val_labeled": []}
     stats = dict(skipped=Counter(), missing=Counter(), overlap=0, example_leak=0, auto_chapters=sorted(auto),
                  unlabeled_only=Counter(), quotes_rescued=Counter(), unlabeled_val=bad_val)
+    if reviewed is not None:
+        managed = set(managed) | reviewed.keys()
+        chosen, stats["review"] = prepare_review(wt, val, reviewed, managed, review_limit)
     for split, world, entries, pp, ep in plans:
         seen = set()
         for style, gran, chunk in entries:
@@ -257,6 +301,11 @@ def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled
                 stats["skipped"][why] += 1
                 continue
             seen.add(key)
+            if reviewed is not None and split == "train" and chunk[0]["chapter"] in managed:
+                # Preserve optional context draws for the remaining legacy train samples.
+                rng.random()
+                rng.random()
+                continue
             rec, extra, missing = make_record(world, chunk, style, gran, split, rng, pp, ep, scope)
             ch = rec["chapter"]
             span = range(rec["para_start"], rec["para_end"])
@@ -272,6 +321,13 @@ def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled
                 if any("unbalanced_quotes" in str(p.get("flags") or "") for p in chunk):
                     stats["quotes_rescued"][split] += 1                   # có đoạn bị cờ ngoặc kép nhưng cả chunk cân bằng -> giữ
             out[split].append(rec)
+    if reviewed is not None:
+        for ch, chunk, _, _ in chosen:
+            settings = reviewed[ch]["prompt_settings"]
+            rec, _, _ = make_record(wt, chunk, "unlabeled", "chunk", "train", rng,
+                                    settings["use_prev"], settings["use_examples"], settings["scope"],
+                                    S10.config_from_dict(settings["pronoun_config"]) if "pronoun_config" in settings else None)
+            out["train"].append(rec)
     return out, stats
 
 
@@ -297,6 +353,10 @@ def summarize(out, stats, tok, val_spec):
                        + " | theo mức " + ", ".join(f"{k}={v}" for k, v in sorted(Counter(r["granularity"] for r in rs).items()))
                        + f" | có prev {sum(1 for r in rs if r['prev'])}, có examples {sum(1 for r in rs if r['examples'])}")
     auto, uo = set(stats.get("auto_chapters", ())), stats.get("unlabeled_only") or {}
+    if "review" in stats:
+        review = stats["review"]
+        rep.append(f"- Review: đủ điều kiện {review['eligible']}, loại do đoạn chưa duyệt {review['excluded']}, "
+                   f"thực xuất {review['selected']}")
     counts = ", ".join(f"{k}={v}" for k, v in uo.items()) or "0"
     if auto:
         rep.append(f"- Chương không nhãn (nhập bằng step13): {len(auto)} chương ({min(auto)}..{max(auto)}); "
@@ -391,7 +451,13 @@ def main():
     ap.add_argument("--strict-quotes", action="store_true",
                     help="loại mọi chunk có đoạn bị cờ ngoặc kép không cân, kể cả khi ngoặc của cả chunk cân bằng")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--include-reviewed", action="store_true", help="thay mẫu train của chương review bằng chunk đã chốt")
+    ap.add_argument("--review-limit", type=int, help="giới hạn số chunk review xuất, ưu tiên bản sửa meaning")
     args = ap.parse_args()
+    if args.review_limit is not None and (not args.include_reviewed or args.review_limit < 0):
+        ap.error("--review-limit cần --include-reviewed và số không âm")
+    if args.include_reviewed and args.styles == "labeled":
+        ap.error("--include-reviewed cần --styles both hoặc unlabeled")
     policy = replace(AUTO, max_low=args.auto_max_low, balanced_quotes_ok=not args.strict_quotes)
     if args.max_pron_lines:
         S10.set_default(max_lines=args.max_pron_lines)
@@ -408,11 +474,20 @@ def main():
     conn = get_conn()
     try:
         cur = conn.cursor()
-        w = load_world(cur, get_book_id(cur, BOOK_KEY))
+        book_id = get_book_id(cur, BOOK_KEY)
+        w = load_world(cur, book_id)
+        reviews, managed = None, set()
+        if args.include_reviewed:
+            src = Path(__file__).resolve().parents[2]
+            sys.path.extend(str(src / name) for name in ("REVIEW_TRANSLATION", "STAGE3_TRANSLATE"))
+            from review_store import load_reviewed_chapters, managed_chapters
+            managed = {ch for ch, _, _ in managed_chapters(cur, book_id)}
+            reviews = load_reviewed_chapters(cur, book_id)
     finally:
         conn.close()
     out, stats = build_all(w, parse_val(args.val), styles, args.scope, use_auto=not args.no_auto, policy=policy,
-                           allow_unlabeled_val=args.allow_unlabeled_val)
+                           allow_unlabeled_val=args.allow_unlabeled_val, reviewed=reviews, managed=managed,
+                           review_limit=args.review_limit)
     report = summarize(out, stats, tok, args.val)
     print(report)
     if args.dry_run:
@@ -420,7 +495,7 @@ def main():
         return
     write_files(args.out, out, report, args.val, styles, args.scope,
                 extra=dict(auto_chapters=stats["auto_chapters"], auto_policy=asdict(policy) if stats["auto_chapters"] else None,
-                           unlabeled_val=stats["unlabeled_val"]))
+                           unlabeled_val=stats["unlabeled_val"], **({"review": stats["review"]} if reviews is not None else {})))
     print(f"\nĐã ghi vào: {args.out} (thư mục drive_bundle là gói để upload lên Drive)")
 
 

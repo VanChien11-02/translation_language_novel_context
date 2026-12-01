@@ -132,14 +132,14 @@ def as_examples(paras):
 
 
 # ---------------------------------------------------------------- lắp prompt đầy đủ
-def render_full(w, chunk, labeled=True, with_target=False, scope_text="", use_prev=True, use_examples=True):
+def render_full(w, chunk, labeled=True, with_target=False, scope_text="", use_prev=True, use_examples=True, cfg=None):
     """Trả về (msgs, ctx, extra) với extra = {'prev':..., 'examples': [đoạn ví dụ]}."""
     if labeled:
         ctx, _ = build_context(w, chunk)
         paras = para_records(chunk)
         ex = pick_examples_labeled(w, chunk) if use_examples else []
     else:
-        ctx, _ = build_context_unlabeled(w, chunk, scope_text)
+        ctx, _ = build_context_unlabeled(w, chunk, scope_text, cfg=cfg)
         paras = para_records_unlabeled(chunk, w)
         ex = pick_examples_unlabeled(w, chunk, scope_text) if use_examples else []
     prev = build_prev(w, chunk, ignore_breaks=not labeled) if use_prev else None

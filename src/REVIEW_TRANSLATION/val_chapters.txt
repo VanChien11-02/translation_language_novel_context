@@ -1,0 +1,2 @@
+# Tập val CỐ ĐỊNH: các chương KHÔNG BAO GIỜ dùng để train, chỉ để so adapter mới với adapter cũ.
+# Ví dụ: 10-12   (để trống = chưa có tập val)
