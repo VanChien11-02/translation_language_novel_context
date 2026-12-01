@@ -98,10 +98,12 @@ def open_chapter(args):
     s3_db.run_transaction(lambda cur: review_store.verify_baseline(cur, chapter_id(cur, ch), baseline), False)
     path = review_text.prepare_review(args.workspace, ch, run, fp, entries, metadata=metadata)
     translations = dict(paragraphs)
+    rechecked = {row["chunk_id"] for row in merged["qa_downgraded"]}
     for cid, rec in pending.items():
         if rec["chapter"] != ch:
             continue
-        flags = chunks.rows[cid].get("details", {}).get("meaning_check")
+        details = chunks.rows[cid].get("details")
+        flags = details.get("meaning_check") if isinstance(details, dict) and cid not in rechecked else None
         for p in rec["paras"]:
             i = p["para"]
             reasons = (s3_checks.meaning_reasons(p["text"], translations[i]) if flags is None else

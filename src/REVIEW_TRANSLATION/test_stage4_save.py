@@ -97,6 +97,16 @@ class ChapterWorkflowTest(unittest.TestCase):
     def opening(self, ok=True):
         return self.cli("open", "--pending", str(self.root), "--translated", str(self.root), ok=ok)
 
+    def test_hard_recheck_replaces_stale_meaning_warning(self):
+        import json
+        rows = [json.loads(line) for line in self.translated.read_text().splitlines()]
+        rows[0]["output"] += " 漢"
+        rows[0]["details"] = {"meaning_check": [{"para": 57, "reason": "missing_question"}]}
+        self.translated.write_text("\n".join(map(json.dumps, rows)), encoding="utf8")
+        output = self.opening()
+        self.assertIn("meaning_check [101-57] · kiểm tra phủ định", output)
+        self.assertNotIn("kiểm tra câu hỏi", output)
+
     def test_open_partial_partial_done(self):
         import json
         output = self.opening()
