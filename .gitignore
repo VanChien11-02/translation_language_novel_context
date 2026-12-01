@@ -12,3 +12,4 @@ src/PREPARE_DATA_TRAIN/legacy/
 data/
 graphify-out/
 .codex/
+input/
