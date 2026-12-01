@@ -173,6 +173,23 @@ class ReviewStoreTest(unittest.TestCase):
             self.save(1)
         self.assertEqual(self.load(),before)
 
+    def test_only_reopen_can_supplement_missing_pronoun_config(self):
+        from step10_unlabeled import config_to_dict
+        self.changes[57]["text"] = "edited"
+        self.save(0)
+        before = self.load()
+        settings = self.base["metadata"]["prompt_settings"]
+        settings["pronoun_config"] = dict(config_to_dict(), hero_first=False)
+        with self.assertRaises(ValueError):
+            self.save(1)
+        self.store.register_review(self.c, self.chapter, self.base)
+        expected = dict(before, prompt_settings=copy.deepcopy(settings))
+        self.assertEqual(self.load(), expected)
+        settings["pronoun_config"]["hero_first"] = True
+        with self.assertRaises(ValueError):
+            self.store.register_review(self.c, self.chapter, self.base)
+        self.assertEqual(self.load(), expected)
+
     def test_wrong_run_or_changed_source_or_incomplete_baseline(self):
         for key,value in [("run_id","B"),("fingerprint","a"*64),("paragraphs",self.paras[1:]),("paragraphs",[[56,"other"],self.paras[1]])]:
             other = copy.deepcopy(self.base)

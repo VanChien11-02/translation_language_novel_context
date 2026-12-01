@@ -100,6 +100,28 @@ class ReviewTextTest(unittest.TestCase):
         self.assertEqual(self.prepare(), self.path)
         self.assertEqual(self.path.read_text(encoding="utf-8"), edited)
 
+    def test_reopen_supplements_legacy_settings_without_touching_edits(self):
+        import json
+        from step10_unlabeled import config_to_dict
+        directory = self.directory / "legacy"
+        settings = dict(scope="chapter", use_prev=False, use_examples=True)
+        metadata = dict(book_key="test", pending_sha256="digest", prompt_settings=settings)
+        args = directory, 101, "run-a", "fp-a", self.entries
+        path = prepare_review(*args, metadata=metadata)
+        edited = path.read_bytes().replace(b"Revision: 0", b"Revision: 3") + b" edited"
+        path.write_bytes(edited)
+        original = load_baseline(directory, 101)
+        settings["pronoun_config"] = dict(config_to_dict(), max_lines=4)
+        with self.assertRaises(ValueError):
+            prepare_review(*args, metadata=dict(metadata, pending_sha256="changed"))
+        prepare_review(*args, metadata=metadata)
+        self.assertEqual(load_baseline(directory, 101), dict(original, metadata=metadata))
+        changed = json.loads(json.dumps(metadata))
+        changed["prompt_settings"]["pronoun_config"]["max_lines"] = 7
+        with self.assertRaises(ValueError):
+            prepare_review(*args, metadata=changed)
+        self.assertEqual(path.read_bytes(), edited)
+
     def test_rejects_preview_and_missing_entries(self):
         row = dict(chapter=101, chunk_index=0, chunk_id="preview", status="ok",
                    para_ids=["P1"], para_numbers=[56], output="[P1] Bản xem trước.")

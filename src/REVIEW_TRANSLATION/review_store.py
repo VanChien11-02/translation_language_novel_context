@@ -2,7 +2,7 @@
 import json
 import re
 
-from review_text import _digest, _identity
+from review_text import _digest, _identity, adds_pronoun_config
 from s3_common import sha256_text
 from s3_import import parse_job_provenance
 from step10_unlabeled import config_to_dict
@@ -146,7 +146,7 @@ def persist_review(cur, chapter_id, baseline, expected_revision, changes, progre
         raise
 
 
-def register_review(cur, chapter_id, baseline):
+def register_review(cur, chapter_id, baseline, *, allow_supplement=True):
     if cur.connection.autocommit:
         raise ValueError("Cần transaction do caller quản lý.")
     row = cur.execute("""
@@ -160,7 +160,11 @@ def register_review(cur, chapter_id, baseline):
     validate_settings(settings)
     existing = load_review(cur, chapter_id) if row else None
     if existing and existing["prompt_settings"] != settings:
-        raise ValueError("Cấu hình prompt không khớp với phiên review đã lưu.")
+        if not allow_supplement or not adds_pronoun_config(existing["prompt_settings"], settings):
+            raise ValueError("Cấu hình prompt không khớp với phiên review đã lưu.")
+        cur.execute("UPDATE dbo.ChapterReviewProgress SET PromptSettings=? WHERE ChapterId=?",
+                    json.dumps(settings, ensure_ascii=False), chapter_id)
+        existing["prompt_settings"] = settings
     if not row:
         cur.execute("""INSERT dbo.ChapterReviewProgress
                     (ChapterId,RunId,RunFingerprint,BaselineHash,ReadUpto,ReviewStatus,Revision,PromptSettings)
@@ -170,7 +174,7 @@ def register_review(cur, chapter_id, baseline):
 
 
 def _persist(cur, chapter_id, baseline, expected_revision, changes, progress):
-    mapping, existing = register_review(cur, chapter_id, baseline)
+    mapping, existing = register_review(cur, chapter_id, baseline, allow_supplement=False)
     if expected_revision != (existing["revision"] if existing else 0):
         raise ValueError("File review cũ. Hãy đối chiếu revision trước khi lưu.")
     identity = (baseline["run_id"], baseline["fingerprint"], baseline["sha256"])

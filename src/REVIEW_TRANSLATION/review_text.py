@@ -64,17 +64,25 @@ def load_baseline(directory: Path, chapter: int) -> dict:
     return baseline
 
 
-def _create(path, text):
-    # Publish a complete file without overwriting one created by another process.
+def adds_pronoun_config(old, new):
+    return (isinstance(old, dict) and isinstance(new, dict) and "pronoun_config" not in old
+            and isinstance(new.get("pronoun_config"), dict)
+            and _json(old | {"pronoun_config": new["pronoun_config"]}) == _json(new))
+
+
+def _publish(path, text, *, replace=False):
     handle = NamedTemporaryFile(dir=path.parent, delete=False, mode="w",
                                 encoding="utf-8", newline="\n")
     temporary = Path(handle.name)
     try:
         with handle:
             handle.write(text)
-        os.link(temporary, path)
+        if replace:
+            os.replace(temporary, path)
+        else:
+            os.link(temporary, path)
     finally:
-        temporary.unlink()
+        temporary.unlink(missing_ok=True)
 
 
 def prepare_review(directory: Path, chapter: int, run_id: str, fingerprint: str,
@@ -110,20 +118,26 @@ def prepare_review(directory: Path, chapter: int, run_id: str, fingerprint: str,
     if path.exists() and not snapshot.exists():
         raise ValueError(f"Thiếu bản máy cho run của {path.name}.")
     try:
-        _create(snapshot, _json(baseline) + "\n")
+        _publish(snapshot, _json(baseline) + "\n")
     except FileExistsError:
         existing = load_baseline(directory, chapter)
         if _identity(existing) != _identity(baseline):
             raise ValueError(f"Bản máy chương {chapter} đã gắn với run {existing['run_id']}.")
         if _json(existing.get("metadata")) != _json(metadata):
-            raise ValueError(f"Metadata bản máy chương {chapter} không khớp với run {run_id}.")
+            old = existing.get("metadata")
+            if (not isinstance(old, dict) or not isinstance(metadata, dict)
+                    or not adds_pronoun_config(old.get("prompt_settings"), metadata.get("prompt_settings"))
+                    or _json(old | {"prompt_settings": metadata["prompt_settings"]}) != _json(metadata)):
+                raise ValueError(f"Metadata bản máy chương {chapter} không khớp với run {run_id}.")
+            existing["metadata"] = metadata
+            _publish(snapshot, _json(existing) + "\n", replace=True)
 
     if not path.exists():
         escaped = [dict(entry, text=_escape_continuations(entry["text"])) for entry in entries]
         body = s3_merge.render(chapter, escaped, refs=True)
         header = f"{IDENTITY_PREFIX}{_json(_identity(baseline))}\n{REVISION_PREFIX}0\n"
         try:
-            _create(path, header + body)
+            _publish(path, header + body)
         except FileExistsError:
             pass
     return path
