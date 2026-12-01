@@ -23,6 +23,20 @@ def _digest(paragraphs):
     return hashlib.sha256(_json(paragraphs).encode("utf-8")).hexdigest()
 
 
+def _needs_escape(line):
+    return line.startswith("\\") or line.strip() == "***" or REFERENCE.fullmatch(line)
+
+
+def _normalize_newlines(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _escape_continuations(text):
+    first, *continuations = _normalize_newlines(text).split("\n")
+    return "\n".join([first, *("\\" + line if _needs_escape(line) else line
+                              for line in continuations)])
+
+
 def _baseline_path(directory, chapter):
     return directory / f"chuong_{chapter}_baseline.json"
 
@@ -99,12 +113,14 @@ def prepare_review(directory: Path, chapter: int, run_id: str, fingerprint: str,
         _create(snapshot, _json(baseline) + "\n")
     except FileExistsError:
         existing = load_baseline(directory, chapter)
-        if (_identity(existing) != _identity(baseline)
-                or metadata is not None and existing.get("metadata") != metadata):
+        if _identity(existing) != _identity(baseline):
             raise ValueError(f"Bản máy chương {chapter} đã gắn với run {existing['run_id']}.")
+        if _json(existing.get("metadata")) != _json(metadata):
+            raise ValueError(f"Metadata bản máy chương {chapter} không khớp với run {run_id}.")
 
     if not path.exists():
-        body = s3_merge.render(chapter, entries, refs=True)
+        escaped = [dict(entry, text=_escape_continuations(entry["text"])) for entry in entries]
+        body = s3_merge.render(chapter, escaped, refs=True)
         header = f"{IDENTITY_PREFIX}{_json(_identity(baseline))}\n{REVISION_PREFIX}0\n"
         try:
             _create(path, header + body)
@@ -135,7 +151,8 @@ def read_review(path: Path, baseline: dict) -> dict[int, str]:
         raise ValueError(f"File review không khớp chương, run hoặc SHA-256 của run {identity['run_id']}.")
     _revision(lines)
     chapter = identity["chapter"]
-    expected = [para for para, _ in baseline["paragraphs"]]
+    machine = dict(baseline["paragraphs"])
+    expected = list(machine)
     result = {}
     current = None
     text = []
@@ -146,12 +163,13 @@ def read_review(path: Path, baseline: dict) -> dict[int, str]:
             paragraph = "\n".join(text).strip()
             if not paragraph:
                 raise ValueError(f"Đoạn {chapter}-{current} không có văn bản.")
-            result[current] = paragraph
+            original = machine[current]
+            result[current] = original if paragraph == _normalize_newlines(original) else paragraph
 
     for line in lines[2:]:
         if line.strip() == "***":
             continue
-        if line.startswith(s3_merge.PREVIEW):
+        if current is None and line.startswith(s3_merge.PREVIEW):
             raise ValueError(f"File chương {chapter} là bản preview.")
         match = REFERENCE.fullmatch(line)
         if match:
@@ -163,7 +181,7 @@ def read_review(path: Path, baseline: dict) -> dict[int, str]:
                 raise ValueError(f"Mong đợi đoạn {chapter}-{expected[len(result)]}, gặp {chapter}-{ref_para}.")
             current, text = ref_para, [match[3]]
         elif current is not None:
-            text.append(line)
+            text.append(line[1:] if line.startswith("\\") and _needs_escape(line[1:]) else line)
         elif line.strip() and not heading.fullmatch(line):
             raise ValueError(f"Dòng trước đoạn {chapter}-{expected[0]} không hợp lệ: {line!r}.")
     finish()

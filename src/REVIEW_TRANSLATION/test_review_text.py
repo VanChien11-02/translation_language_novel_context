@@ -42,6 +42,28 @@ class ReviewTextTest(unittest.TestCase):
                 self.assertEqual(result[57], "Em hiểu rồi.")
                 self.assertEqual(read_review_revision(self.path), 0)
 
+    def test_round_trip_preserves_reserved_lines_inside_machine_paragraphs(self):
+        paragraphs = (
+            "Em mở cửa.\n***\nEm bước vào.",
+            "Em mở cửa.\r\n***\r\nEm bước vào.",
+            f"Em đã rõ.\n[101-58] Anh nói.\n{s3_merge.PREVIEW}\n\\***",
+        )
+        for index, machine in enumerate(paragraphs):
+            with self.subTest(machine=machine):
+                directory = self.directory / str(index)
+                entries = [dict(self.entries[0], text=machine), *self.entries[1:]]
+                path = prepare_review(directory, 101, "run-a", "fp-a", entries)
+                baseline = load_baseline(directory, 101)
+                self.assertEqual(read_review(path, baseline), dict(baseline["paragraphs"]))
+
+    def test_rejects_preview_banner_in_the_preamble(self):
+        header, revision, _ = self.original.split("\n", 2)
+        body = s3_merge.render(101, self.entries, refs=True, preview=True)
+        self.path.write_text("\n".join((header, revision, body)), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "preview"):
+            read_review(self.path, self.baseline)
+
+
     def test_rejects_invalid_ids_or_empty_text(self):
         target = "[101-57]⚠ Em đã rõ."
         cases = [
