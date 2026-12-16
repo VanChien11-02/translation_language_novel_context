@@ -25,6 +25,7 @@ import random
 import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, replace
 
@@ -324,26 +325,46 @@ def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled
     if reviewed is not None:
         for ch, chunk, _, _ in chosen:
             settings = reviewed[ch]["prompt_settings"]
-            rec, _, _ = make_record(wt, chunk, "unlabeled", "chunk", "train", rng,
+            rec, extra, _ = make_record(wt, chunk, "unlabeled", "chunk", "train", rng,
                                     settings["use_prev"], settings["use_examples"], settings["scope"],
                                     S10.config_from_dict(settings["pronoun_config"]) if "pronoun_config" in settings else None)
+            stats["overlap"] += any(in_val(val, ch, p["para"]) for p in chunk)
+            stats["example_leak"] += sum(in_val(val, e["chapter"], e["para"]) for e in extra["examples"])
             out["train"].append(rec)
     return out, stats
 
 
 # ---------------------------------------------------------------- đo độ dài + báo cáo
-def lengths(records, tok=None):
+def model_template(tok, model):
+    """Dùng adapter Stage 2 trên bản riêng, không vá module prompt đang dùng chung."""
+    src = str(Path(__file__).resolve().parents[2])
+    if src not in sys.path:
+        sys.path.append(src)
+    from FINE_TUNE_MODEL.set_up_kaggle import model_adapter as adapter
+    if model not in adapter.PRESETS:
+        raise ValueError(f"Model không có trong model_adapter.PRESETS: {model}")
+    family = adapter.PRESETS[model]["family"]
+    template = SimpleNamespace(**vars(PT))
+    cfg = adapter.install(template, SimpleNamespace(), family)
+    return adapter.text_tokenizer(tok), template, cfg
+
+
+def lengths(records, tok=None, *, model="qwen3-4b"):
     chars, toks = [], []
+    if tok is not None:
+        tok, template, cfg = model_template(tok, model)
     for r in records:
         chars.append(len(PT.render_user(r["context"], r["paras"], r["prev"], r["examples"]))
                      + len(PT.render_target(r["paras"], r["target"])))
         if tok is not None:
-            text = PT.build_train_text(tok, r["context"], r["paras"], r["target"], r["prev"], r["examples"])
-            toks.append(len(tok(text).input_ids))
+            text = template.build_train_text(tok, r["context"], r["paras"], r["target"], r["prev"], r["examples"])
+            if cfg["response_part"] not in text:
+                raise ValueError(f"Chat template của tokenizer không khớp model {model}")
+            toks.append(len(tok(text, add_special_tokens=False)["input_ids"]))
     return chars, toks
 
 
-def summarize(out, stats, tok, val_spec):
+def summarize(out, stats, tok, val_spec, *, model="qwen3-4b", token_counts=None):
     rep = ["# Báo cáo export", f"- Template: {PT.TEMPLATE_VERSION} | val = {val_spec}",
            f"- Mẫu: train {len(out['train'])}, val {len(out['val'])} (không nhãn), val_labeled {len(out['val_labeled'])} (có nhãn)"]
     for split in ("train", "val", "val_labeled"):
@@ -376,13 +397,15 @@ def summarize(out, stats, tok, val_spec):
                f"ví dụ lấy từ đoạn val trong mẫu train = {stats['example_leak']} (phải 0)")
     for split in ("train", "val"):
         if out[split]:
-            chars, toks = lengths(out[split], tok)
+            chars, toks = lengths(out[split], tok, model=model)
             rep.append(f"- Độ dài {split} (prompt+đáp án, ký tự): min {min(chars)}, TB {sum(chars) // len(chars)}, max {max(chars)}")
             if toks:
-                rep.append(f"  số token {split}: min {min(toks)}, TB {sum(toks) // len(toks)}, max {max(toks)} "
+                if token_counts is not None:
+                    token_counts[split] = toks
+                rep.append(f"  số token {split} ({model}): min {min(toks)}, TB {sum(toks) // len(toks)}, max {max(toks)} "
                            f"(đặt max_seq_length >= {max(toks)})")
-    if not tok:
-        rep.append("- (chưa đo token: thêm --tokenizer Qwen/Qwen3-4B để đo)")
+    if tok is None:
+        rep.append(f"- {model}: chưa đo token (thêm --tokenizer khớp với model để đo)")
     rep.append("\n## Khoá xưng hô chưa có rule trong các mẫu có nhãn (speaker, listener, mode, state): số mẫu")
     for (a, b, m, s), n in stats["missing"].most_common():
         rep.append(f"- {a} → {b or '(không rõ)'} | {m} | {s}: {n}")
@@ -435,6 +458,39 @@ def write_files(out_dir, out, report, val_spec, styles, scope, extra=None):
         f.write(report + "\n")
 
 
+REVIEW_COLUMNS = {
+    "ChapterReviewProgress": {"ChapterId", "RunId", "RunFingerprint", "BaselineHash", "ReadUpto",
+                              "ReviewStatus", "Revision", "PromptSettings"},
+    "ChapterReviewParagraphs": {"ChapterId", "RunId", "RunFingerprint", "BaselineHash", "ParagraphId",
+                                "Flagged", "ModelVersionId", "CorrectionId"},
+}
+
+
+def load_reviews(cur, book_id, include_reviewed):
+    """Ngay cả khi không lấy bản duyệt, không dùng bản máy của chương đang duyệt."""
+    cur.execute("SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA='dbo' "
+                "AND TABLE_NAME IN ('ChapterReviewProgress', 'ChapterReviewParagraphs')")
+    columns = defaultdict(set)
+    for table, column in cur.fetchall():
+        columns[table].add(column)
+    if not include_reviewed and not columns:
+        return None, set()
+    required = REVIEW_COLUMNS if include_reviewed else {"ChapterReviewProgress": {"ChapterId", "ReviewStatus"}}
+    for table, names in required.items():
+        missing = names - columns[table]
+        if missing:
+            problem = f"bảng {table}" if not columns[table] else f"cột {table}: {sorted(missing)}"
+            raise ValueError(f"Thiếu {problem}. Xem migration sql/stage4_review.sql.")
+    src = Path(__file__).resolve().parents[2]
+    for name in ("REVIEW_TRANSLATION", "STAGE3_TRANSLATE"):
+        if str(src / name) not in sys.path:
+            sys.path.append(str(src / name))
+    from review_store import load_reviewed_chapters, managed_chapters
+    managed = {ch for ch, _, _ in managed_chapters(cur, book_id)}
+    reviews = load_reviewed_chapters(cur, book_id) if include_reviewed else {}
+    return reviews, managed
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, help="thư mục ghi kết quả")
@@ -442,6 +498,7 @@ def main():
     ap.add_argument("--styles", choices=("both", "labeled", "unlabeled"), default="both")
     ap.add_argument("--scope", choices=("chunk", "chapter"), default="chapter")
     ap.add_argument("--tokenizer")
+    ap.add_argument("--model", default="qwen3-4b", help="Preset model_adapter dùng khi đo token")
     ap.add_argument("--max-pron-lines", type=int, help=f"trần số dòng <pronouns> (mặc định {S10.DEFAULT.max_lines})")
     ap.add_argument("--no-auto", action="store_true", help="bỏ qua các chương không nhãn (nhập bằng step13)")
     ap.add_argument("--allow-unlabeled-val", action="store_true",
@@ -476,19 +533,15 @@ def main():
         cur = conn.cursor()
         book_id = get_book_id(cur, BOOK_KEY)
         w = load_world(cur, book_id)
-        reviews, managed = None, set()
-        if args.include_reviewed:
-            src = Path(__file__).resolve().parents[2]
-            sys.path.extend(str(src / name) for name in ("REVIEW_TRANSLATION", "STAGE3_TRANSLATE"))
-            from review_store import load_reviewed_chapters, managed_chapters
-            managed = {ch for ch, _, _ in managed_chapters(cur, book_id)}
-            reviews = load_reviewed_chapters(cur, book_id)
+        reviews, managed = load_reviews(cur, book_id, args.include_reviewed)
     finally:
         conn.close()
     out, stats = build_all(w, parse_val(args.val), styles, args.scope, use_auto=not args.no_auto, policy=policy,
                            allow_unlabeled_val=args.allow_unlabeled_val, reviewed=reviews, managed=managed,
                            review_limit=args.review_limit)
-    report = summarize(out, stats, tok, args.val)
+    if stats["overlap"] or stats["example_leak"]:
+        raise SystemExit("Phát hiện rò rỉ train/val, không ghi file.")
+    report = summarize(out, stats, tok, args.val, model=args.model)
     print(report)
     if args.dry_run:
         print("\n[DRY-RUN] chưa ghi file.")

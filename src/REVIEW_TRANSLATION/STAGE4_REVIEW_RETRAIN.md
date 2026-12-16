@@ -24,7 +24,7 @@ Chương chưa từng lưu có thể chốt bằng `save --chapter 101 --done`. 
 Dùng lại chính xác `--val` của bundle đang so sánh. Ví dụ chương 101 là chương mới và preset, rank khớp adapter cũ:
 
 ```powershell
-python src/PREPARE_DATA_TRAIN/steps/step12_export.py --out output/stage4-export --val "2:78-" --include-reviewed
+python src/STAGE1_PREPARE_DATA_TRAIN/steps/step12_export.py --out output/stage4-export --val "2:78-" --include-reviewed
 python src/FINE_TUNE_MODEL/set_up_kaggle/compare_models.py --model qwen3-4b --rank 16 --data-dir output/stage4-export/drive_bundle --styles labeled,unlabeled --train-chapters 101 --init-adapter runs/previous/adapter --replay-frac 0.25 --seed 13
 ```
 

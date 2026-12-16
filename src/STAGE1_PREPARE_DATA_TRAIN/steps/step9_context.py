@@ -14,6 +14,7 @@ Dùng thử:
   python step9_context.py --show 2 4 --target   # thêm câu trả lời mẫu (bản dịch gold) như lúc train
   python step9_context.py --stats               # thống kê toàn bộ chunk: độ dài prompt, rule thiếu"""
 import argparse
+from functools import lru_cache
 import os
 import re
 import sys
@@ -39,6 +40,7 @@ GENDER_VI = {"male": "nam", "female": "nữ"}
 NO_LISTENER = "(không rõ người nghe)"   # thay cho dấu * mơ hồ trong dòng xưng hô khi rule không có người nghe
 
 
+@lru_cache(maxsize=4096)
 def word_rx(term, flags=re.I):
     """Khớp nguyên từ: 'Sensei' khớp 'Sensei,' nhưng 'Sen' không khớp 'Sensei'."""
     return re.compile(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", flags)

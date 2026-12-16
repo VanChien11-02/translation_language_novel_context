@@ -1,5 +1,5 @@
 """Test cho para_mode. Chạy trong src/shared:  python test_para_mode.py
-Nếu tìm thấy ../PREPARE_DATA_TRAIN/align_clean.py thì còn đối chiếu kết quả với guess_mode gốc của nó."""
+Nếu tìm thấy ../STAGE1_PREPARE_DATA_TRAIN/align_clean.py thì còn đối chiếu kết quả với guess_mode gốc của nó."""
 import os
 import sys
 import unittest
@@ -73,9 +73,9 @@ class AgainstAlignClean(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         here = os.path.dirname(os.path.abspath(__file__))
-        stage1 = os.path.abspath(os.path.join(here, "..", "PREPARE_DATA_TRAIN"))
+        stage1 = os.path.abspath(os.path.join(here, "..", "STAGE1_PREPARE_DATA_TRAIN"))
         if not os.path.isfile(os.path.join(stage1, "align_clean.py")):
-            raise unittest.SkipTest("không thấy ../PREPARE_DATA_TRAIN/align_clean.py")
+            raise unittest.SkipTest("không thấy ../STAGE1_PREPARE_DATA_TRAIN/align_clean.py")
         sys.path.append(stage1)
         sys.path.append(os.path.join(stage1, "steps"))
         try:

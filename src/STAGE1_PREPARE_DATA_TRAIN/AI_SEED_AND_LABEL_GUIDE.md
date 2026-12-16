@@ -1,6 +1,6 @@
 # Hướng dẫn: Tiền xử lý Seed, QA Đại từ, Stage 2 Eval & LLM Gán nhãn
 
-Tài liệu này tổng hợp thiết kế, luồng xử lý và cách kiểm thử cho toàn bộ nhóm công cụ hỗ trợ chuẩn bị dữ liệu và kiểm tra chất lượng trong `src\PREPARE_DATA_TRAIN\` và `src\FINE-TUNE_MODEL\`.
+Tài liệu này tổng hợp thiết kế, luồng xử lý và cách kiểm thử cho toàn bộ nhóm công cụ hỗ trợ chuẩn bị dữ liệu và kiểm tra chất lượng trong `src\STAGE1_PREPARE_DATA_TRAIN\` và `src\FINE-TUNE_MODEL\`.
 
 ---
 
@@ -25,7 +25,7 @@ Tài liệu này tổng hợp thiết kế, luồng xử lý và cách kiểm th
 
 Nguyên tắc cốt lõi: **đo trước khi tin**, ưu tiên **độ chính xác của `speaker` / `listener`** (tránh làm hỏng khối `<pronouns>` khi train), và không tự động đánh dấu `confirmed = Y`.
 
-> **Tổ chức thư mục & import chuẩn:** Các công cụ điều phối và AI (`check_chapter_files.py`, `extract_seed.py`, `align_clean.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `stage1.py`) nằm tại `src\PREPARE_DATA_TRAIN\`; 12 bước lõi (`step1_read_excel.py` .. `step12_export.py`, `step6b_show_missing.py`, `step6c_qa_pronouns.py`, `stage1_12_buoc.md`) nằm trong package `steps\`. Toàn bộ codebase import thống nhất qua `from steps.stepX import ...` (có `pyrightconfig.json` ở gốc repo hỗ trợ IDE).
+> **Tổ chức thư mục & import chuẩn:** Các công cụ điều phối và AI (`check_chapter_files.py`, `extract_seed.py`, `align_clean.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `stage1.py`) nằm tại `src\STAGE1_PREPARE_DATA_TRAIN\`; 12 bước lõi (`step1_read_excel.py` .. `step12_export.py`, `step6b_show_missing.py`, `step6c_qa_pronouns.py`, `stage1_12_buoc.md`) nằm trong package `steps\`. Toàn bộ codebase import thống nhất qua `from steps.stepX import ...` (có `pyrightconfig.json` ở gốc repo hỗ trợ IDE).
 
 ---
 
@@ -51,7 +51,7 @@ Nguyên tắc cốt lõi: **đo trước khi tin**, ưu tiên **độ chính xá
 
 ### 2.2. Lệnh sử dụng
 ```powershell
-cd E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN
+cd E:\app\translation_language_novel_context\src\STAGE1_PREPARE_DATA_TRAIN
 
 # 1. Chế độ offline (0đ, không cần google-genai/pydantic/dotenv)
 python extract_seed.py `
@@ -130,7 +130,7 @@ Mục tiêu: trả lời câu hỏi *"Kiểu `labeled` có thực sự giúp mô
 
 1. Xuất 2 gói dữ liệu trên cùng tập val cố định `2:78-`:
    ```powershell
-   cd E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN
+   cd E:\app\translation_language_novel_context\src\STAGE1_PREPARE_DATA_TRAIN
    python stage1.py export --val 2:78- --styles both --out E:\app\translation_language_novel_context\data\export_ab_both
    python stage1.py export --val 2:78- --styles unlabeled --out E:\app\translation_language_novel_context\data\export_ab_unlabeled
    ```
@@ -164,7 +164,7 @@ Mục tiêu: trả lời câu hỏi *"Kiểu `labeled` có thực sự giúp mô
 
 ### 5.3. Lệnh chạy `auto_label.py`
 ```powershell
-cd E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN
+cd E:\app\translation_language_novel_context\src\STAGE1_PREPARE_DATA_TRAIN
 
 # 1. Dry-run xem số cảnh và số request dự kiến (không gọi API)
 python auto_label.py `
@@ -209,7 +209,7 @@ Mục này là hướng dẫn chạy từng bước từ đầu đến cuối �
 ```powershell
 cd E:\app\translation_language_novel_context
 .\.venv\Scripts\Activate.ps1
-cd src\PREPARE_DATA_TRAIN
+cd src\STAGE1_PREPARE_DATA_TRAIN
 ```
 
 ### 6.2. Sửa lỗi chính tả / bản dịch ở `.txt` hay `.xlsx`?
@@ -358,7 +358,7 @@ Khi bắt đầu làm đợt Chương 5–10, thực hiện tuần tự 7 bướ
 ## 7. Bộ lệnh test kiểm chứng nhanh (không tốn API)
 
 ```powershell
-cd E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN
+cd E:\app\translation_language_novel_context\src\STAGE1_PREPARE_DATA_TRAIN
 
 # 1. Test QA ngược chiều trên Ch.1-2 gold (kỳ vọng: 0 vi phạm trên 155 câu có rule)
 python steps\step6c_qa_pronouns.py `

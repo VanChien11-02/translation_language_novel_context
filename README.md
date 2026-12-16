@@ -8,7 +8,7 @@ Dịch tiểu thuyết Anh → Việt theo ngữ cảnh. SQL Server lưu nhân v
 
 | Mục đích | Điểm bắt đầu | Đầu ra |
 | --- | --- | --- |
-| 1 · Chuẩn bị EN–VI | [Hướng dẫn Stage 1](src/PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md) · Có nhãn dùng `stage1.py prepare`. Chưa có nhãn dùng `steps/step13_ingest.py`. Sau đó `stage1.py export` | SQL, train/val, `drive_bundle` và manifest |
+| 1 · Chuẩn bị EN–VI | [Hướng dẫn Stage 1](src/STAGE1_PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md) · Dùng `stage1.py run` cho EN–VI, `replay` cho nhãn cũ. Mặc định xem trước. [Thiết kế](STAGE1_DESIGN.md) | SQL, train/val, `drive_bundle` và manifest |
 | 2 · Huấn luyện và đánh giá | [Hướng dẫn Gemma-4-E4B](src/FINE_TUNE_MODEL/README.md) · Chạy trên GPU với bundle đã xuất | Adapter, `results.json` và kết quả val |
 | 3 · Dịch chương | [Hướng dẫn Stage 3](src/STAGE3_TRANSLATE/STAGE3_HUONG_DAN.md) · Chương EN, SQL và adapter | Kết quả JSONL, `run_manifest.json`, bản đọc hoặc bản nháp SQL |
 | 4 · Hiệu đính | [Excel](src/REVIEW_TRANSLATION/STAGE4_EXCEL_QUICKSTART.md) hoặc [TXT](src/REVIEW_TRANSLATION/STAGE4_REVIEW_RETRAIN.md) · Cần đúng run đã nhập SQL | Tiến độ, bản sửa, chương đã chốt |
@@ -45,7 +45,7 @@ python run_tests.py
 Lệnh cuối chạy các nhóm offline, không cần SQL Server, GPU hay dữ liệu truyện riêng. Xem [cách chạy từng nhóm, bundle và SQL](tests/README.md). Lệnh `python src/shared/sync_shared.py check` kiểm tra các bản sao mã dùng chung mà không ghi file.
 
 - **SQL Server** · Làm theo [hướng dẫn tạo và kiểm tra DB](sql/README.md). Luồng chính đọc `CTX_CONN`. Các biến `SQL_*` trong `.env.example` dành cho lớp kết nối riêng trong `src/database`.
-- **Dữ liệu và API** · Kiểm tra đường dẫn trong [stage1_config.json](src/PREPARE_DATA_TRAIN/stage1_config.json) trước khi chạy. Chỉ cấu hình khóa API cho bước gọi dịch vụ cần khóa. Giữ bí mật trong môi trường cục bộ.
+- **Dữ liệu và API** · Kiểm tra đường dẫn trong [stage1_config.json](src/STAGE1_PREPARE_DATA_TRAIN/stage1_config.json) trước khi chạy. Chỉ cấu hình khóa API cho bước gọi dịch vụ cần khóa. Giữ bí mật trong môi trường cục bộ.
 - **GPU** · Chọn `--model gemma-4-e4b` và đúng adapter của nó. Các ví dụ Qwen3 hoặc Gemma 3 trong notebook phục vụ đối chiếu. Không chạy toàn bộ notebook liên tiếp.
 
 ## Dịch một chương khi đã có adapter

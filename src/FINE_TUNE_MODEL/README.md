@@ -4,7 +4,7 @@ Model chính sau khi đánh giá trên tập val và chương mới là `gemma-4
 
 ## Huấn luyện trên Kaggle
 
-1. Xuất `drive_bundle` từ [Stage 1](../PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md). Giữ nguyên manifest và các file đi kèm. Chạy `python src/shared/sync_shared.py check` từ gốc repo trước khi đóng gói code.
+1. Xuất `drive_bundle` từ [Stage 1](../STAGE1_PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md). Giữ nguyên manifest và các file đi kèm. Chạy `python src/shared/sync_shared.py check` từ gốc repo trước khi đóng gói code.
 2. Mở [notebook huấn luyện](fine-tune-gemma3-and-qwen3.ipynb). Tên notebook giữ theo lịch sử. Chuẩn bị môi trường GPU, thư mục `trial` từ [set_up_kaggle](set_up_kaggle/) và biến `DATA` trỏ đến bundle. Tìm mục **12.1** có lệnh `--model gemma-4-e4b`. Các cell nạp trực tiếp Qwen hoặc Gemma 3 là thử nghiệm riêng.
 3. Chạy thử 8 bước bằng cell sau, kiểm tra mặt nạ loss và nhãn đoạn trên val trước khi dùng cell huấn luyện đầy đủ kế tiếp.
 

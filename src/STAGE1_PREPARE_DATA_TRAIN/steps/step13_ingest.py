@@ -1,5 +1,5 @@
 """Bước 13: nhập chương ĐÃ CÓ BẢN DỊCH nhưng KHÔNG CÓ NHÃN vào DB (để train kiểu không nhãn).
-Đặt cùng thư mục với step3..step12; cần align_clean.py và check_chapter_files.py ở src/PREPARE_DATA_TRAIN.
+Đặt cùng thư mục với step3..step12; cần align_clean.py và check_chapter_files.py ở src/STAGE1_PREPARE_DATA_TRAIN.
 
 Làm gì:
   1. Đọc hai file txt (EN + VI) bằng đúng code của align_clean (tiêu đề chương, lọc ghi chú/URL, chuẩn hóa ngoặc kép,

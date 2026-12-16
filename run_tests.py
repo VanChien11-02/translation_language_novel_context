@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent
 OFFLINE = {
     "core": "tests",
     "shared": "src/shared",
-    "stage1": "src/PREPARE_DATA_TRAIN",
+    "stage1": "tests/stage1",
     "stage2": "src/FINE_TUNE_MODEL/set_up_kaggle",
     "stage3": "src/STAGE3_TRANSLATE/tests_s3",
     "stage4": "src/REVIEW_TRANSLATION",
@@ -47,7 +47,8 @@ def main():
         directory = OFFLINE[name]
         paths = [ROOT]
         if name == "stage1":
-            paths.append(ROOT / directory / "steps")
+            stage = ROOT / "src/STAGE1_PREPARE_DATA_TRAIN"
+            paths.extend([stage, stage / "steps"])
         env["PYTHONPATH"] = os.pathsep.join(map(str, paths))
         print(f"\n== {name} ({args.suite}) ==", flush=True)
         command = [sys.executable, "-m", "unittest", "discover", "-b", "-s", directory, "-p", pattern]

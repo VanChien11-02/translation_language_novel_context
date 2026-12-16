@@ -88,8 +88,8 @@ Giữ đúng bản `model_adapter.py` và `quality_checks.py` của [Stage 2](..
 **Tình huống A** (chương có bản dịch người): dùng lệnh Stage 1 như bạn đã làm, nhớ `--apply` ở lượt thứ hai.
 
 ```powershell
-python "$S3\..\PREPARE_DATA_TRAIN\steps\step13_ingest.py" --en data\source_en\chapter_1_100_en.txt --vi data\target_vi\chuong_1_100_vi.txt --chapters 91-100
-python "$S3\..\PREPARE_DATA_TRAIN\steps\step13_ingest.py" --en data\source_en\chapter_1_100_en.txt --vi data\target_vi\chuong_1_100_vi.txt --chapters 91-100 --apply
+python "$S3\..\STAGE1_PREPARE_DATA_TRAIN\steps\step13_ingest.py" --en data\source_en\chapter_1_100_en.txt --vi data\target_vi\chuong_1_100_vi.txt --chapters 91-100
+python "$S3\..\STAGE1_PREPARE_DATA_TRAIN\steps\step13_ingest.py" --en data\source_en\chapter_1_100_en.txt --vi data\target_vi\chuong_1_100_vi.txt --chapters 91-100 --apply
 ```
 
 **Tình huống B** (chương mới, chỉ có tiếng Anh): lưu chương vào một file txt (các đoạn cách nhau dòng trống).
@@ -118,7 +118,7 @@ python $S3\s3_report.py --chapter 101 --out data\report\report_101      # hoặc
 **1b. `characters.csv` và `glossary.csv`:** dùng `extract_seed.py` như bạn đang làm, duyệt rồi nạp. **Làm bước này TRƯỚC 1c**, vì rule xưng hô chỉ đề xuất cho nhân vật đã có trong `characters.csv`.
 
 ```powershell
-python src\PREPARE_DATA_TRAIN\extract_seed.py --en data\source_en\chapter_101_105_en.txt --with-glossary --seed-dir data\transfer_and_annotation\seed
+python src\STAGE1_PREPARE_DATA_TRAIN\extract_seed.py --en data\source_en\chapter_101_105_en.txt --with-glossary --seed-dir data\transfer_and_annotation\seed
 ```
 
 Một "người" mang hai vai (vd "Sensei của thế giới khác", "the man") không được tự nhận ra: thêm tay thành một nhân vật riêng, đặt `aliases` là `the man | Other Sensei` (chữ cái đầu không phân biệt hoa thường, nên "The man" ở đầu câu cũng khớp).

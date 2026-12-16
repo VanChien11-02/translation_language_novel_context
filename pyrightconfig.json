@@ -2,8 +2,8 @@
   "venvPath": ".",
   "venv": ".venv",
   "extraPaths": [
-    "src/PREPARE_DATA_TRAIN",
-    "src/PREPARE_DATA_TRAIN/steps",
+    "src/STAGE1_PREPARE_DATA_TRAIN",
+    "src/STAGE1_PREPARE_DATA_TRAIN/steps",
     "src/shared"
   ]
 }

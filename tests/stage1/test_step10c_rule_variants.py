@@ -13,7 +13,7 @@ import os
 import sys
 import unittest
 
-_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src", "STAGE1_PREPARE_DATA_TRAIN"))
 if _STAGE1_DIR not in sys.path:
     sys.path.insert(0, _STAGE1_DIR)
 

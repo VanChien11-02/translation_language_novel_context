@@ -111,6 +111,8 @@ def split_chapters(paras, heading_re, drop_junk=True):
         m = heading_re.match(p)
         if m:
             cur = int(m.group(1))
+            if cur in chapters:
+                raise ValueError(f"Trùng tiêu đề chương {cur}.")
             chapters[cur] = {"title": m.group(2).strip(), "paras": []}
             brk = False
             in_note_block = False
@@ -177,21 +179,27 @@ def digits(p):
     return set(re.findall(r"\d+(?:[.,]\d+)?", p.replace(",", ".")))
 
 
+def _features(text):
+    return kind(text), known_set(text), name_tokens(text), digits(text), "?" in text, len(text)
+
+
 def pair_score(s, t):
-    sk, tk = kind(s), kind(t)
+    return _score_features(_features(s), _features(t))
+
+
+def _score_features(left, right):
+    sk, a, names_s, ds, qs, ns = left
+    tk, b, names_t, dt, qt, nt = right
     sc = kind_compat(sk, tk)
-    a, b = known_set(s), known_set(t)
     if a or b:
         sc += 1.5 if a == b else (0.6 if a & b else -1.0)
-    shared = name_tokens(s) & name_tokens(t)
+    shared = names_s & names_t
     sc += min(1.5, 0.5 * len(shared))
-    ds, dt = digits(s), digits(t)
     if ds or dt:
         sc += 1.0 if ds == dt else -0.6
-    qs, qt = s.count("?") > 0, t.count("?") > 0
     sc += 0.5 if qs == qt else -0.4
-    if len(s) > 60 or len(t) > 60:
-        lr = len(t) / max(len(s), 1)
+    if ns > 60 or nt > 60:
+        lr = nt / max(ns, 1)
         if not (0.8 <= lr <= 2.0):
             sc -= min(2.0, abs(math.log(lr / 1.25)) * 1.5)
     return sc
@@ -204,6 +212,9 @@ MERGE_PEN = -0.5
 def align(src, tgt):
     """DP: 1:1, 1:2, 2:1, bỏ nguồn, bỏ đích. Trả về list (src_idx[], tgt_idx[], score)."""
     n, m = len(src), len(tgt)
+    left, right = list(map(_features, src)), list(map(_features, tgt))
+    left_pairs = [_features(a + " " + b) for a, b in zip(src, src[1:])]
+    right_pairs = [_features(a + " " + b) for a, b in zip(tgt, tgt[1:])]
     NEG = -1e9
     dp: list[list[float]] = [[NEG] * (m + 1) for _ in range(n + 1)]
     bp: list[list[tuple[int, int] | None]] = [[None] * (m + 1) for _ in range(n + 1)]
@@ -217,11 +228,11 @@ def align(src, tgt):
                 if val > dp[ni][nj]:
                     dp[ni][nj], bp[ni][nj] = val, move
             if i < n and j < m:
-                upd(i + 1, j + 1, cur + pair_score(src[i], tgt[j]), (1, 1))
+                upd(i + 1, j + 1, cur + _score_features(left[i], right[j]), (1, 1))
             if i < n and j + 1 < m:
-                upd(i + 1, j + 2, cur + pair_score(src[i], tgt[j] + " " + tgt[j + 1]) + MERGE_PEN, (1, 2))
+                upd(i + 1, j + 2, cur + _score_features(left[i], right_pairs[j]) + MERGE_PEN, (1, 2))
             if i + 1 < n and j < m:
-                upd(i + 2, j + 1, cur + pair_score(src[i] + " " + src[i + 1], tgt[j]) + MERGE_PEN, (2, 1))
+                upd(i + 2, j + 1, cur + _score_features(left_pairs[i], right[j]) + MERGE_PEN, (2, 1))
             if i < n:
                 upd(i + 1, j, cur + GAP, (1, 0))
             if j < m:
@@ -235,8 +246,7 @@ def align(src, tgt):
         pi, pj = i - di, j - dj
         sc = None
         if di and dj:
-            s = " ".join(src[pi:i]); t = " ".join(tgt[pj:j])
-            sc = pair_score(s, t)
+            sc = _score_features((left if di == 1 else left_pairs)[pi], (right if dj == 1 else right_pairs)[pj])
         out.append((list(range(pi, i)), list(range(pj, j)), sc))
         i, j = pi, pj
     return out[::-1]

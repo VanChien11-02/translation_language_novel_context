@@ -1,5 +1,5 @@
 """Bước 10b: đo ĐỘ PHỦ RULE của prompt không nhãn. Chỉ ĐỌC từ DB, không ghi gì.
-Đặt cùng thư mục với step3..step10 (src/PREPARE_DATA_TRAIN/steps).
+Đặt cùng thư mục với step3..step10 (src/STAGE1_PREPARE_DATA_TRAIN/steps).
 
 Câu hỏi cần trả lời: với mỗi câu thoại (speech/thought) đã có nhãn gold, khối <pronouns> của prompt KHÔNG NHÃN
 có chứa đúng dòng rule mà bản dịch cần hay không? Nếu không thì vì sao:

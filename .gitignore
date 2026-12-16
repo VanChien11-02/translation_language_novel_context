@@ -7,8 +7,8 @@ data/cache.json
 *.pyc
 docs/
 
-src/PREPARE_DATA_TRAIN/study/
-src/PREPARE_DATA_TRAIN/legacy/
+src/STAGE1_PREPARE_DATA_TRAIN/study/
+src/STAGE1_PREPARE_DATA_TRAIN/legacy/
 data/
 graphify-out/
 .codex/

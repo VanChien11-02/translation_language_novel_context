@@ -1,10 +1,81 @@
-# Sổ tay chạy Stage 1 từ A–Z (Khi bổ sung các chương mới)
+# Stage 1 · Chuẩn bị dữ liệu huấn luyện
 
-Tài liệu này là **checklist thực hành từng bước** từ lúc có 2 file `.txt` (bản gốc EN + bản dịch VI) cho đến khi nạp xong vào SQL Server và xuất gói `drive_bundle` cho Stage 2.
+Chạy từ gốc repo với môi trường Python của dự án. CLI mặc định xem trước. Chỉ `--apply` cho phép ghi SQL hoặc công bố bundle. Các script trong `steps/` và công cụ AI cũ có quy ước riêng.
 
-*(Trong các lệnh mẫu dưới đây, giả sử bạn đang thêm đợt **Chương 5–10**; hãy thay tên file/thư mục và số chương `5-10` tương ứng với đợt bạn làm).*
+## Kiểm tra và nhập chương mới
 
----
+```powershell
+.\.venv\Scripts\Activate.ps1
+$S1 = 'src/STAGE1_PREPARE_DATA_TRAIN/stage1.py'
+$pair = @('--en', 'data/source_en/chapter_106_110_en.txt',
+          '--vi', 'data/target_vi/chuong_106_110_vi.txt', '--chapters', '106-110')
+
+# Chọn chạy tự động
+python $S1 run @pair --no-db
+Start-Process .\output\stage1\dashboard.html
+
+# Hoặc kiểm tra từng bước
+python $S1 check @pair --no-db
+python $S1 align @pair --no-db
+python $S1 qa @pair --no-db
+python $S1 ingest @pair
+```
+
+- `check` kiểm tra tiêu đề, cặp file, seed và phạm vi. `align` căn đoạn và phát hiện mục cần xem. `qa` kiểm tra chất lượng. `ingest` lập kế hoạch nhập. `run` gộp các bước và chờ nhập thành công mới xuất. Mỗi lệnh độc lập tính lại từ nguồn, dùng `resume` cùng mã `run` hoặc `ingest` để giữ quyết định Excel.
+- Nếu chỉ có EN, chuyển sang Stage 3 dịch và Stage 4 duyệt trước. Chương đã có trong SQL được bỏ qua khi nhập không nhãn. Mặc định `run` dùng kiểu train `unlabeled`. Dùng `--styles both` nếu muốn cả mẫu có nhãn như khi chạy lại.
+- `--no-db` chỉ kiểm tra file. Bỏ cờ này để kiểm tra SQL khi tới bước nhập. JSON trong `--config` bổ sung cho [cấu hình](stage1_config.json) theo gốc repo. Đường dẫn truyền trực tiếp trên CLI tính từ nơi gọi. Đổi file nguồn khi kiểm tra dải chương khác.
+- Ví dụ 106–110 dùng dữ liệu thật tại thời điểm triển khai. Chương 108 có một đoạn VI chưa ghép. Đối chiếu nguồn trước khi nhập. Không bỏ qua cảnh báo bằng cách ép ghi.
+
+## Đọc kết quả và tiếp tục
+
+| Trạng thái | Việc cần làm |
+| --- | --- |
+| `ERROR` | Kiểm tra lỗi đầu trang. Sửa nguồn thì tạo lần chạy mới. Nếu chỉ nộp nhầm Excel, nộp lại đúng phiên bản. |
+| `REVIEW` | Mở Excel từ dashboard. Sửa các ô vàng rồi lưu và đóng Excel. Chọn **Sửa** và điền VI khi thiếu dịch. **Chấp nhận** giữ bản VI hiện tại. **Chờ duyệt** giữ bản nháp. |
+| `READY` | Đọc kỹ bước SQL và cảnh báo. Lượt ngoại tuyến chưa xác nhận DB. |
+| `PASS` hoặc `APPLIED` | Xem bước đã chạy và đích thực tế. Kiểm tra riêng tình trạng SQL và bundle. |
+
+```powershell
+$id = 'thay-bang-ma-tren-dashboard'
+python $S1 resume --run $id --review "output/stage1/runs/$id/review.xlsx"
+# Sau khi đã xem kế hoạch và kiểm tra đích CTX_CONN
+python $S1 resume --run $id --apply
+```
+
+Nếu sửa bản tải về, truyền đúng file đã sửa. Mở phiên bản mới nhất khi còn vấn đề. Seed hoặc nguồn đổi thì tạo lần chạy mới. Không có cờ ghi nào tự bật lại. `ERROR` trả mã khác 0, các trạng thái còn lại trả 0. Khi tự động hóa, đọc `status` trong `runs/<id>/result.json` trước bước kế tiếp.
+
+`output/stage1/dashboard.html` là trang tổng hợp. Mỗi lần chạy giữ trang riêng, `result.json`, `execution.log` và từng phiên bản trong `revisions/`. Có thể lưu lịch sử ở nơi khác bằng `--reports`, dùng cùng đường dẫn khi tiếp tục. Báo cáo chứa trích đoạn truyện, nên lưu cục bộ và sao lưu riêng.
+
+## Nhãn cũ và seed
+
+```powershell
+python $S1 replay --no-db
+python $S1 replay --chapters 1-100 --no-db
+python $S1 suggest @pair
+python $S1 suggest --kind rules --chapters 1-2
+```
+
+`replay` đọc cả năm workbook. `--chapters` chọn thêm chương từ cặp EN–VI, ưu tiên nhãn khi trùng. `prepare --chapters` chỉ lọc nhãn Excel. `all` là tên cũ cho `replay`. Khi đã chốt seed, chuẩn bị schema và sách trong DB riêng, đặt `CTX_CONN` đúng đích rồi thêm `--replay-db ContextTranslate_Replay` khi xem trước và kiểm tra lại trước `--apply`. Tên phải khớp DB đang kết nối và có đuôi `_Replay` hoặc `_Test`. Không dùng script tạo DB chính để đặt lại dữ liệu. Đích xuất lại mặc định là `output/stage1/replay_export/`.
+
+`suggest` chỉ gợi ý, mặc định ngoại tuyến. Chỉ thêm `--gemini` khi muốn gửi trích đoạn đến Gemini. Đề xuất được duyệt qua Excel, lưu trong lịch sử và không tự cập nhật CSV. Người dùng tự xử lý seed. CLI không nạp `*.bak` hay `*_review.csv`. Khi thay seed, cần dựng lại các dữ liệu phụ thuộc, kể cả pending ở Stage 3.
+
+## Xuất riêng và kiểm tra
+
+```powershell
+python $S1 export
+python $S1 export --include-reviewed
+# Khi đã kiểm tra kế hoạch, dùng mã lần xuất tương ứng
+python $S1 resume --run $id --apply
+python run_tests.py bundle
+```
+
+`export` dùng dữ liệu SQL và mặc định `styles=both`. `--include-reviewed` cần [schema Stage 4](../../sql/stage4_review.sql). `--review-limit N` giới hạn chunk duyệt. Thiếu bảng thì dừng. Không lấy bản máy thay cho chương đang duyệt. Cấu hình val mặc định gồm 10, 32, 48, 58, 85. Bundle tham chiếu local có thêm 33. Khi so sánh cần khớp cấu hình và đầu vào. Nếu chưa cấu hình `--tokenizer` cho Gemma-4-E4B thì số token hiện **chưa đo**.
+
+`data/export/drive_bundle/` chỉ được thay sau kiểm tra. Các bản xuất nằm tại `versions/<phiên-bản>/` cạnh bundle, bản trước nằm trong `previous/` nếu có. Muốn khôi phục, kiểm tra manifest bản trước và giữ riêng bản hiện tại trước khi đổi lại. Nhập SQL và công bố bundle là hai bước riêng. Khi SQL đã lưu nhưng xuất lỗi, chạy lại riêng `export` với cùng cấu hình.
+
+## Phụ lục · Công cụ gán nhãn cũ
+
+Chỉ dùng các bước sau khi cần tái tạo nhãn thủ công. Một số script bên dưới có thể ghi file trực tiếp hoặc gọi API. Để thử nghiệm, dùng bản sao riêng của seed và workbook.
 
 ## Bước 0: Mở Terminal & kích hoạt môi trường (Làm 1 lần đầu phiên)
 
@@ -12,7 +83,7 @@ Tài liệu này là **checklist thực hành từng bước** từ lúc có 2 f
 # Bắt đầu từ thư mục gốc của repo
 $Repo = $PWD.Path
 .\.venv\Scripts\Activate.ps1
-Set-Location src\PREPARE_DATA_TRAIN
+Set-Location src\STAGE1_PREPARE_DATA_TRAIN
 ```
 
 - Đảm bảo trong file `.env` ở gốc repo đã có `GEMINI_API_KEY=...`.
@@ -186,64 +257,16 @@ python steps\step6c_qa_pronouns.py `
 
 ---
 
-## Bước 8: Nạp vào SQL Server (`stage1.py prepare`)
+## Bước 8 và 9 · Nạp nhãn và xuất
 
-1. Điều chỉnh các đường dẫn tuyệt đối theo máy trong [stage1_config.json](stage1_config.json). Nếu cấu hình tokenizer, cài thêm transformers và kiểm tra quyền truy cập model. Để bỏ bước đo token, đặt tokenizer thành null. Với dữ liệu mẫu dưới đây, đảm bảo danh sách `"xlsx"` có đủ các file Excel đã làm:
-   ```json
-   {
-     "xlsx": [
-       "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\annotation_sheet_annotated.xlsx",
-       "E:\\app\\translation_language_novel_context\\data\\chapters_3_4\\out\\annotation_sheet.xlsx",
-       "E:\\app\\translation_language_novel_context\\data\\chapters_5_10\\out\\annotation_sheet.xlsx"
-     ],
-     "seed_dir": "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\seed",
-     "out_dir": "E:\\app\\translation_language_novel_context\\data\\export",
-     "val": "10",
-     "scope": "chapter",
-     "styles": "both",
-     "tokenizer": "Qwen/Qwen3-4B"
-   }
-   ```
-2. Chạy lệnh nạp vào DB (dùng `--chapters` nếu bạn mới làm xong một phần, ví dụ `1-6`; hoặc bỏ `--chapters` khi đã làm xong cả `1-10`):
-
-```powershell
-# 8.1. Chạy thử (--dry-run)
-python stage1.py prepare --chapters 1-6 --dry-run
-
-# 8.2. Chạy thật lưu vào SQL Server
-python stage1.py prepare --chapters 1-6
-```
-
-- **Tiêu chí qua bước:** `[1/7] Excel: ... 0 lỗi nhãn` và cuối lệnh báo `=> Đã lưu vào DB.`
-- *(Nếu muốn xem nguyên văn các đoạn được liệt kê ở mục `[7/7] Rule bao phủ`, chạy `python steps\step6b_show_missing.py`; những đoạn cảm thán không chứa đại từ thì không cần thêm rule).*
-
----
-
-## Bước 9: Xuất dữ liệu train/val & gói `drive_bundle` (`stage1.py export`)
-
-Khi đã nạp đủ các chương vào DB (ví dụ Chương 1–10, chọn Chương 10 làm tập `val` trong `stage1_config.json`):
-
-```powershell
-# 9.1. Kiểm tra thử trước khi xuất
-python stage1.py export --dry-run
-
-# 9.2. Xuất thật ra thư mục data\export\ và data\export\drive_bundle\
-python stage1.py export
-```
-
-- **Kiểm tra cuối cùng trước khi qua Stage 2:**
-  1. Dòng `[Kiểm tra]` báo `lỗi chunk/rò nhãn: 0`.
-  2. Dòng `KIỂM TRA: mẫu vi phạm ranh giới train/val = 0 (phải 0); ví dụ lấy từ đoạn val trong mẫu train = 0 (phải 0)`.
-  3. Trong `data\export\drive_bundle\` có đủ 8 file: `train.jsonl`, `val.jsonl`, `val_labeled.jsonl`, `manifest.json`, `prompt_template.py`, `para_mode.py`, `pronoun_qa.py`, `train_utils.py`.
-
----
+Dùng hướng dẫn **Nhãn cũ và seed** rồi **Xuất riêng và kiểm tra** ở đầu tài liệu. Đối với bản xuất thử nghiệm, trỏ `BUNDLE` đến đúng thư mục cần kiểm tra.
 
 ## Bước 10: Nhập cuốn chiếu từng đợt chương KHÔNG gán nhãn tay (`step13_ingest.py`)
 
 Nếu đang ở thư mục Stage 1, trở về gốc bằng `Set-Location $Repo`. Thay hai đường dẫn bằng cặp file có tiêu đề chương phù hợp. Chọn đúng dải chương.
 
 ```powershell
-python src/PREPARE_DATA_TRAIN/steps/step13_ingest.py --en data/source_en/chapter_1_100_en.txt --vi data/target_vi/chuong_1_100_vi.txt --chapters 11-30 --no-db
+python src/STAGE1_PREPARE_DATA_TRAIN/steps/step13_ingest.py --en data/source_en/chapter_1_100_en.txt --vi data/target_vi/chuong_1_100_vi.txt --chapters 11-30 --no-db
 ```
 
 Bỏ `--no-db` để kiểm tra với SQL trong giao dịch thử. Chỉ thêm `--apply` khi bảng căn đoạn đúng. Xem `docs/STAGE1_UNLABELED_BATCH_RUNBOOK.md` nếu có tài liệu local. Tiếp tục bước xuất dữ liệu ở trên rồi chuyển sang [Stage 2](../FINE_TUNE_MODEL/README.md).

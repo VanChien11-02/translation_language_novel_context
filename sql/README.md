@@ -1,6 +1,6 @@
 # SQL Server · ContextTranslate
 
-Stage 1, 3 và 4 dùng kết nối từ [step2_check_db.py](../src/PREPARE_DATA_TRAIN/steps/step2_check_db.py). Biến môi trường `CTX_CONN` có ưu tiên cao hơn chuỗi mặc định. Các biến `SQL_*` của [dao.py](../src/database/dao.py) thuộc đường kết nối khác.
+Stage 1, 3 và 4 dùng kết nối từ [step2_check_db.py](../src/STAGE1_PREPARE_DATA_TRAIN/steps/step2_check_db.py). Biến môi trường `CTX_CONN` có ưu tiên cao hơn chuỗi mặc định. Các biến `SQL_*` của [dao.py](../src/database/dao.py) thuộc đường kết nối khác.
 
 ## Tạo mới và kiểm tra
 
@@ -10,7 +10,7 @@ Stage 1, 3 và 4 dùng kết nối từ [step2_check_db.py](../src/PREPARE_DATA_
 
 ```powershell
 $env:CTX_CONN = 'DRIVER={ODBC Driver 18 for SQL Server};SERVER=localhost;DATABASE=ContextTranslate;Trusted_Connection=yes;TrustServerCertificate=yes'
-python src/PREPARE_DATA_TRAIN/steps/step2_check_db.py
+python src/STAGE1_PREPARE_DATA_TRAIN/steps/step2_check_db.py
 ```
 
 Đọc thông báo thiếu bảng hoặc cột trong kết quả. Với máy chủ khác, chỉnh kết nối và dùng chứng chỉ tin cậy. Xem [test SQL](../tests/README.md) để chạy tích hợp trên DB riêng.

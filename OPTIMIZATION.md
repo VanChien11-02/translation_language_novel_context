@@ -131,3 +131,54 @@ Mỗi đợt chỉ thay một nhóm hành vi hoặc đường dẫn. Ghi nhật 
 - Cập nhật hướng dẫn schema, dấu vết 14 cột NULL, hai cách cài và cách khôi phục view. DB chính đang có 19 bảng kiểu cũ, thiếu hai bảng Stage 4. Chưa áp migration review trên DB chính. Không sửa dữ liệu người dùng.
 
 - Soát lại từ điển dữ liệu, phân biệt khóa chính ExampleId và khóa duy nhất (BookId, ExampleKey). Các bài kiểm tra offline schema và truy vấn trên SQL Server đều đạt.
+
+### 2026-12-16 · Stage 1 — Thiết kế chờ duyệt
+
+- Tổng hợp [thiết kế Stage 1](STAGE1_DESIGN.md) theo phương án B. Chương mới dùng EN–VI không nhãn và bản dịch Stage 4 đã chốt. Giữ nhãn cũ, dashboard HTML local, Excel theo nhu cầu, hai chế độ vận hành và toàn bộ lịch sử.
+- Kiểm tra chỉ đọc 5 workbook trong cấu hình, có 3.002 cặp chương–đoạn duy nhất thuộc 14 chương, trong đó 1.029 đoạn thuộc tập val. Bốn workbook chỉ có trên máy local. Chưa sao lưu, nhập lại hay đánh giá chất lượng từng nhãn.
+- Người dùng sẽ làm sạch `data/transfer_and_annotation/seed/`. Chưa đụng đến seed, workbook, DB, mã nguồn hoặc tên thư mục. Các lệnh, đường dẫn mới và mốc triển khai trong bản thiết kế đang chờ duyệt. Có thể hoàn tác riêng hai thay đổi Markdown.
+
+### 2026-12-16 · Stage 1A — Sao lưu trước triển khai
+
+- Đã duyệt STAGE1_DESIGN.md. Trước khi sửa mã, lưu 561 file trong data và mã Stage 1 (bao gồm legacy, bỏ cache Python và thư mục backups) vào `data/backups/stage1_20261216_171013/original.zip`. Kiểm tra từng SHA-256 ở cả nguồn lẫn ZIP theo manifest.json. Mã ZIP `3aea16f33ca8e8109e107f5be0107f35f68660d0099d8c8a897a17a38a98760a`.
+- Đã đọc lại 5 workbook từ ZIP, 3.002 cặp chương–đoạn duy nhất. Đủ 225 file seed kể cả cache, bản dự phòng và đề xuất chờ duyệt. Giữ nguyên seed gốc để người dùng làm sạch. Sao lưu cục bộ cùng ổ đĩa, không bao gồm SQL Server. Để phục hồi, giải nén sang thư mục khác và kiểm tra manifest trước khi chọn file cần phục hồi.
+
+### 2026-12-16 · Stage 1B — Đổi tên
+
+- Đổi tên src/PREPARE_DATA_TRAIN thành src/STAGE1_PREPARE_DATA_TRAIN và cập nhật tham chiếu đang dùng trong mã, test, cấu hình, tài liệu và quy tắc ignore. Giữ nguyên các đường dẫn lịch sử trong nhật ký và bản sao lưu. Xác minh từng file legacy sau khi chuyển. Để hoàn tác, đổi lại thư mục cùng tham chiếu trong cùng đợt.
+
+- Thêm kiểm thử CLI bằng dữ liệu giả cho chuyển thư mục làm việc, thiếu chương, seed đổi, lịch sử và mã lần chạy sai. Các lệnh mới chưa có ở lần kiểm tra ban đầu.
+
+- Cấu hình đường dẫn JSON theo gốc repo, tham số CLI theo thư mục gọi. Bổ sung cấu hình Gemma-4-E4B, để tokenizer trống khi chưa có bộ đo thích hợp. Thay kiểm tra StoryEvents bằng kiểm tra CharacterAliases và các trường thực dùng ở Stage 1. Chuyển 6 file test cũ vào tests/stage1, cập nhật runner và đường dẫn fixture.
+
+### 2026-12-16 · Stage 1C — Báo cáo và lịch sử
+
+- Thêm dashboard.py với HTML tĩnh, bộ lọc, lịch sử và liên kết tương đối. 5 test đạt. Kiểm tra Edge bằng dữ liệu giả ở 320 và 1.280 px có JavaScript, 375 px khi tắt JavaScript, không cần mạng.
+- Thêm review_excel.py cho bốn loại sheet. Kiểm tra khóa, nội dung tham chiếu, ô công thức, bản sửa, file đang mở và quyết định. 10 test đạt trước tích hợp. Giữ bản nháp khi tạo lại workbook.
+- Thêm run_history.py cho mã chạy, SHA-256, trạng thái tiếp tục và phiên bản từng lần nộp. Lưu báo cáo theo lần chạy rồi thay trang chính bằng file tạm đã hoàn chỉnh. Hoàn tác bằng cách ngừng dùng CLI mới, giữ nguyên thư mục báo cáo.
+
+### 2026-12-16 · Stage 1D — Đầu vào
+
+- Tách training_inputs.py để dùng chung kiểm tra nhãn, khóa liên workbook, bốn file seed và EN–VI. Bảo vệ chương có nhãn. Từ chối tiêu đề trùng, chương thiếu và VI không có nguồn. Giữ thuật toán cũ, yêu cầu duyệt từng đoạn thiếu VI, độ tin cậy thấp hoặc chưa cân dấu ngoặc. Quyết định căn đoạn không xác nhận nhãn nhân vật. Có thể quay về công cụ cũ trên bản sao dữ liệu.
+
+- Tách import_plan.py. Xem trước chỉ đọc SQL, giữ chương đã có, từ chối đích chạy lại không khớp, so kế hoạch khi tiếp tục và kiểm tra lại hash trước khi commit. Chạy lại giữ kiểm tra độ phủ quy tắc và khung cảnh. Nếu phát hiện thay đổi nhãn, rollback toàn giao dịch.
+
+- Nối workflow.py với các lệnh check, align, qa, ingest, run, replay, export và resume. Mặc định xem trước, không kế thừa --apply từ lần trước. Sao lại file nộp trước kiểm tra. Nếu xuất lỗi sau commit, báo SQL đã ghi. Tách mặc định thư mục xuất khi chạy lại khỏi bundle Stage 2.
+
+- Tối ưu chi phí căn đoạn. Tính đặc trưng của đoạn đơn và cặp liền kề một lần cho mỗi chương. Không lưu cache xuyên lần chạy hoặc qua thay đổi seed. Giữ cách tính điểm, thứ tự xét và truy vết. Thêm test so điểm và cách ly danh sách nhân vật. Sửa hàm need sau khi tách cấu hình.
+
+### 2026-12-16 · Stage 1E — Xuất dữ liệu
+
+- Thêm bundle_export.py, cập nhật step12_export.py. Kiểm tra schema duyệt theo thao tác, lọc chương Stage 4 đang quản lý, kiểm tra val, số đoạn, template và hash. Đo token theo model hoặc báo chưa đo. Lưu versions, kiểm tra lại trước khi đổi thư mục, giữ previous để phục hồi. 54 test xuất cũ và 10 test tích hợp bộ xuất đạt với dữ liệu giả.
+- Kiểm tra tùy chọn xuất trước khi ghi SQL. So đích SQL và hash toàn bộ mẫu khi tiếp tục xuất, chặn kế hoạch đã cũ. Thêm test trạng thái DB, rollback và thay đổi seed. Giữ bản cũ tại data/export/drive_bundle với val có thêm chương 33. Cấu hình được duyệt vẫn dùng 10,32,48,58,85.
+
+- Giữ đích SQL qua lần tiếp tục ngoại tuyến. Tách kiểm tra prepare theo chương khỏi EN–VI, chặn xuất replay vào drive_bundle chính ngay cả khi chỉ định đường dẫn thủ công. Kiểm tra lại dấu ngoặc trong bản VI đã sửa. Tăng kiểm thử nộp sai, giữ nháp sau khi nộp và nộp lại đúng bản.
+- Kiểm chứng căn chỉnh trước và sau tối ưu trên 686 đoạn chương 106–110. Hash đầu vào, chỉ số, bước và danh sách vấn đề trùng nhau. Có 12 mục cần duyệt và 1 đoạn VI chưa ghép ở chương 108. Lượt riêng 106–107,109–110 tạo workbook 9 mục, không tự quyết định thay người duyệt. Kiểm kê nhãn báo 5 tên hoặc nhóm chưa ánh xạ. Không thay seed.
+
+- Tách seed_proposals.py và thêm lệnh suggest ngoại tuyến. Chỉ gọi Gemini khi truyền --gemini. Cache mới nằm trong lần chạy, giữ đề xuất và quyết định tại đó, không ghép vào seed. Tái sử dụng hàm trích xuất và gợi ý cũ, không gọi lại API khi tiếp tục. Chưa gửi dữ liệu thật tới Gemini.
+
+### 2026-12-16 · Stage 1F — Vận hành và tương thích
+
+- Cập nhật README gốc, README Stage 1, STAGE1_RUNBOOK, STAGE1_DESIGN và hướng dẫn test. Phân biệt luồng hằng ngày với quy trình gán nhãn cũ. Ghi rõ cú pháp mới, cách đọc dashboard, nhập lại Excel, DB riêng, các tùy chọn có thể ghi dữ liệu, phục hồi bản xuất và các giới hạn kiểm chứng. Giữ module step cũ ở vị trí tương thích với Stage 3. Hoàn tác cả nhóm tài liệu cùng CLI, không khôi phục đè dữ liệu.
+
+- Lượt xem trước xuất trên SQL cục bộ mất nhiều phút. Giảm tính lặp trong step9_context, step10_unlabeled và step11_prev_examples. Giới hạn cache regex, chỉ giữ tối đa tám văn bản nhận diện nhân vật trong một lần xuất, thay phép tìm trong danh sách bằng kiểm tra người nghe trong tập có mặt. Không lưu cache qua lần xuất. Bổ sung kiểm tra thứ tự nhân vật và tính độc lập của kết quả.

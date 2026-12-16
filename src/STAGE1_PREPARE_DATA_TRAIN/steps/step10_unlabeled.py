@@ -80,6 +80,10 @@ def config_from_dict(d):
 def present_characters(w, text):
     """Danh sách CharacterId theo thứ tự xuất hiện đầu tiên trong văn bản.
     Người: tên xuất hiện nguyên từ trong text. Nhóm (vd 'Arona, Plana'): chỉ khi MỌI thành viên đều có mặt."""
+    # Only active inside a single export with a fixed character catalogue.
+    cache = w.get("_presence_cache")
+    if cache is not None and text in cache:
+        return list(cache[text])
     hits = []
     for c in w["chars"].values():
         if c["kind"] == "person":
@@ -93,6 +97,10 @@ def present_characters(w, text):
             members = [n for n in parse_names(c["name"]) if n not in GENERIC_GROUPS]
             if len(members) >= 2 and all(n in w["by_name"] and w["by_name"][n]["id"] in present for n in members):
                 ids.append(c["id"])
+    if cache is not None:
+        if len(cache) >= 8:
+            del cache[next(iter(cache))]
+        cache[text] = tuple(ids)
     return ids
 
 

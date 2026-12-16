@@ -1,43 +1,31 @@
-# Stage 1 – Chuẩn bị dữ liệu train: hướng dẫn thêm chương mới
+# Stage 1 · Chuẩn bị dữ liệu train
 
-> [Quy trình thực hành](STAGE1_RUNBOOK.md) · [Huấn luyện Gemma-4-E4B](../FINE_TUNE_MODEL/README.md). Cấu hình tokenizer Qwen trong bộ dữ liệu cũ phục vụ đo độ dài. Không dùng số token đó làm giới hạn chính xác cho Gemma 4.
+**Bắt đầu tại [sổ tay vận hành](STAGE1_RUNBOOK.md).** Với cặp EN–VI, dùng `stage1.py run`. Với workbook cũ, dùng `replay`. Mặc định xem trước và lưu dashboard ở `output/stage1/dashboard.html`. Chỉ thêm `--apply` sau khi kiểm tra. Không cần gán nhãn lại chương mới.
 
-Tài liệu này dành cho lúc bạn có thêm chương (cả bản gốc EN và bản dịch VI) và muốn đưa chúng vào dữ liệu train. Sổ tay chạy nhanh từng bước (9 bước thực hành) nằm ở `STAGE1_RUNBOOK.md`; mô tả chi tiết thiết kế 12 bước lõi nằm ở `steps\stage1_12_buoc.md`; hướng dẫn chi tiết luồng AI (`extract_seed.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `steps\step6c_qa_pronouns.py`, cách test và A/B test Stage 2) nằm ở `AI_SEED_AND_LABEL_GUIDE.md`. File này tổng hợp cấu trúc & quy ước dữ liệu Stage 1.
+## 1. Các thành phần hiện tại
 
----
+| File | Vai trò |
+| --- | --- |
+| `stage1.py` và `workflow.py` | Cấu hình, lệnh, trình tự và tiếp tục |
+| `training_inputs.py` và `import_plan.py` | Kiểm tra, căn đoạn, lập kế hoạch SQL và giao dịch |
+| `dashboard.py`, `review_excel.py` và `run_history.py` | HTML, Excel, kiểm tra nguồn và lịch sử |
+| `seed_proposals.py` | Gợi ý riêng, người dùng tự xử lý seed |
+| `bundle_export.py` | Kiểm tra dữ liệu Stage 4 và công bố bundle có phiên bản |
 
-## 1. Tóm tắt nhanh (checklist cho mỗi đợt chương mới)
-
-```
- 1. Chuẩn bị 2 file .txt (EN, VI), kiểm tra bằng check_chapter_files.py        → mục 3
- 2. Tìm nhân vật / thuật ngữ mới bằng extract_seed.py, cập nhật seed            → mục 4
- 3. python align_clean.py ...        → ra annotation_sheet.xlsx                 → mục 5
- 4. Đọc align_report.md, sửa chỗ ghép sai                                       → mục 5
- 5. (Tuỳ chọn) Chạy steps\step6c_qa_pronouns.py --unlabeled soát lỗi thô        → mục 5
- 6. Gán nhãn: chạy auto_label.py (LLM 2 lượt) + --merge-llm hoặc gán tay        → mục 6
- 7. Gợi ý rule mới bằng suggest_pronoun_rules.py & QA bằng step6c_qa_pronouns.py → mục 6-7
- 8. python stage1.py prepare --dry-run, rồi chạy thật                           → mục 7
- 9. Xử lý rule xưng hô còn thiếu (nếu còn), chạy lại prepare                    → mục 7
-10. python stage1.py export --dry-run, rồi chạy thật                            → mục 8
-11. Upload drive_bundle lên Google Drive → Stage 2                              → mục 9
-```
-
-Làm theo **từng đợt nhỏ** (ví dụ 1–2 chương một lần, xem mục 10) thay vì cả 8 chương cùng lúc.
-
----
+Các mục sau giải thích công cụ và quy ước lịch sử, gồm [gán nhãn AI](AI_SEED_AND_LABEL_GUIDE.md) và [12 bước lõi](steps/stage1_12_buoc.md). Các script độc lập có thể ghi trực tiếp vào seed. Khi thử nghiệm, dùng bản sao.
 
 ## 2. Cấu trúc thư mục & chuẩn bị môi trường
 
-Thư mục code Stage 1 (`src\PREPARE_DATA_TRAIN\`) đã được phân chia gọn thành 2 tầng:
+Thư mục code Stage 1 (`src\STAGE1_PREPARE_DATA_TRAIN\`) đã được phân chia gọn thành 2 tầng:
 
 ```
-src\PREPARE_DATA_TRAIN\
+src\STAGE1_PREPARE_DATA_TRAIN\
 ├─ check_chapter_files.py        # [Bước 0] Kiểm tra & chuẩn hóa 2 file .txt (EN, VI)
 ├─ extract_seed.py               # [Bước 0] Tự động tìm nhân vật / nhóm / thuật ngữ mới cho seed\
 ├─ align_clean.py                # [Tầng 1] Ghép EN–VI, đoán nhãn nền -> annotation_sheet.xlsx
 ├─ auto_label.py                 # [Tầng 2] LLM gán nhãn 2 lượt (llm_*) & gộp sang cột chính (--merge-llm)
 ├─ suggest_pronoun_rules.py      # [Seed]   Tự động gom & gợi ý rule mới cho pronoun_rules.csv
-├─ stage1.py                     # [Chính]  Lệnh điều phối 12 bước (prepare, export, all)
+├─ stage1.py                     # [Chính]  CLI chính, mặc định xem trước
 ├─ stage1_config.json            # Cấu hình đường dẫn mặc định cho stage1.py
 ├─ STAGE1_RUNBOOK.md             # Checklist 9 bước chạy Stage 1 từ A–Z
 ├─ prompt_template.py            # Mẫu prompt v2 dùng chung cho train và dịch (bản đồng bộ từ src/shared)
@@ -71,7 +59,7 @@ src\PREPARE_DATA_TRAIN\
 | `align_clean.py` | Ghép bản gốc với bản dịch, tạo Excel gán nhãn (Tầng 1 rule-based) |
 | `auto_label.py` | LLM gán nhãn gợi ý 2 lượt độc lập + chấm `resolve_rule` + gộp `--merge-llm` (Tầng 2) |
 | `suggest_pronoun_rules.py` | Tự động gom & gợi ý dòng mới cho `pronoun_rules.csv` (`--offline` hoặc Gemini 1 request) |
-| `stage1.py`, `stage1_config.json` | Lệnh chạy chính (`prepare`, `export`, `all`) |
+| `stage1.py`, `stage1_config.json` | CLI chính và cấu hình |
 | `steps\step6c_qa_pronouns.py` | Soát đại từ ngược chiều (`labeled`) và soát thô trước gán nhãn (`--unlabeled`) |
 | `steps\step1_...py` → `step12_...py` | Các module package `steps` của 12 bước lõi (mọi script dùng chuẩn `from steps.stepX import ...`, có `pyrightconfig.json` ở gốc repo hỗ trợ IDE) |
 | `prompt_template.py` | Mẫu prompt dùng chung cho train và dịch (đừng sửa nếu chưa định train lại) |
@@ -91,16 +79,23 @@ Cấu hình `stage1_config.json` cạnh `stage1.py`. Khi có thêm Excel mới, 
 ```json
 {
   "xlsx": [
-    "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\annotation_sheet_annotated.xlsx",
-    "E:\\app\\translation_language_novel_context\\data\\chapters_3_4\\out\\annotation_sheet.xlsx",
-    "E:\\app\\translation_language_novel_context\\data\\chapters_5_10\\out\\annotation_sheet.xlsx"
+    "data/transfer_and_annotation/annotation_sheet_annotated.xlsx",
+    "data/chapters_3_4/out/annotation_sheet.xlsx",
+    "data/chapters_5_10/out/annotation_sheet.xlsx",
+    "data/chapters_32_and_48/out/annotation_sheet.xlsx",
+    "data/chapters_58_and_85/out/annotation_sheet.xlsx"
   ],
-  "seed_dir": "E:\\app\\translation_language_novel_context\\data\\transfer_and_annotation\\seed",
-  "out_dir": "E:\\app\\translation_language_novel_context\\data\\export",
-  "val": "10",
+  "seed_dir": "data/transfer_and_annotation/seed",
+  "out_dir": "data/export",
+  "val": "10,32,48,58,85",
   "scope": "chapter",
   "styles": "both",
-  "tokenizer": "Qwen/Qwen3-4B"
+  "tokenizer": null,
+  "model": "gemma-4-e4b",
+  "max_seq": 3072,
+  "reports": "output/stage1",
+  "en": "data/source_en/chapter_1_100_en.txt",
+  "vi": "data/target_vi/chuong_1_100_vi.txt"
 }
 ```
 
@@ -147,7 +142,7 @@ Các quy ước còn lại:
 ### Chạy kiểm tra trước khi ghép
 
 ```powershell
-cd E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN
+cd E:\app\translation_language_novel_context\src\STAGE1_PREPARE_DATA_TRAIN
 python check_chapter_files.py `
   --en E:\app\translation_language_novel_context\data\source_en\chapter_3_4_en.txt `
   --vi E:\app\translation_language_novel_context\data\target_vi\chuong_3_4_vi.txt
@@ -169,7 +164,7 @@ Các chương mới thường có nhân vật, thuật ngữ, quan hệ xưng h�
 Script đọc sẵn `characters.csv` và `glossary.csv` để **che các tên đã biết**, chỉ lọc các đoạn có cụm viết hoa lạ (tiết kiệm ~90%+ token so với gửi cả chương), rồi dùng Gemini trả về đúng cấu trúc cột của CSV:
 
 ```powershell
-cd E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN
+cd E:\app\translation_language_novel_context\src\STAGE1_PREPARE_DATA_TRAIN
 
 # 1a. Chạy thử với Gemini (chỉ in kết quả xem trước, CHƯA ghi file CSV)
 python extract_seed.py `
@@ -228,7 +223,7 @@ Không bắt buộc phải thêm rule cho mọi cặp ngay. Bước `prepare` s�
 `align_clean.py` dùng chung `MODES`, `STATES` từ `step1_read_excel.py` và `BOOK_KEY` từ `step3_import_db.py`. Danh sách nhân vật (`KNOWN_CHARS`, `GROUPS`) hỗ trợ 3 chế độ:
 
 ```powershell
-cd E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN
+cd E:\app\translation_language_novel_context\src\STAGE1_PREPARE_DATA_TRAIN
 
 # Cách 1 (mặc định): đọc nhân vật từ SQL Server (dùng khi đã nạp seed lên DB trước)
 python align_clean.py `
@@ -322,29 +317,9 @@ Không sửa: `chapter`, `para`. Cột `source_en` chỉ sửa chính tả, khô
 
 ---
 
-## 7. Nạp vào DB: `stage1.py prepare`
+## 7. Nạp nhãn vào DB riêng
 
-```
-cd E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN
-python stage1.py prepare --chapters 3 --dry-run     # chạy thử, DB không đổi
-python stage1.py prepare --chapters 3               # chạy thật
-```
-
-- `--chapters 3-4,7` chỉ nạp các chương này từ Excel (bỏ qua chương chưa gán nhãn xong). Bỏ tham số này thì nạp mọi chương trong các file Excel ở `xlsx`.
-- Chạy lại bao nhiêu lần cũng được: dòng không đổi sẽ ghi `không đổi`, sửa Excel thì ghi `cập nhật`.
-- Cả lệnh chạy trong **một giao dịch**: lỗi ở đâu thì hủy toàn bộ.
-
-Cách đọc kết quả:
-
-| Dòng | Ý nghĩa | Khi nào cần làm gì |
-|---|---|---|
-| `[1/7] Excel: N đoạn...` | Kiểm tra nhãn trong Excel | Nếu báo lỗi, các dòng lỗi kèm tên file và **số dòng Excel**: sửa rồi chạy lại. Các lỗi thường gặp: `speech mà thiếu speaker`, `chưa confirmed = Y`, `state '...' không hợp lệ`, `trùng (chương, đoạn)` |
-| `[2/7] DB: ...` | Kiểm tra bảng | Nếu thiếu bảng, chạy lại script `ContextTranslate_full.sql` |
-| `[3/7] Đoạn/chương/nhân vật` | Số đoạn thêm/cập nhật/không đổi | `thêm mới` bằng số đoạn của chương là đúng |
-| `[4/7] Seed ...` | Nạp `characters.csv`, `glossary.csv`, `style_guide.txt` | Dòng `! Có trong DB nhưng thiếu trong characters.csv: [...]` nghĩa là Excel có nhân vật chưa được khai báo (hoặc gõ sai tên): thêm vào `characters.csv` hoặc sửa tên trong Excel |
-| `[5/7] Rule xưng hô` | Nạp `pronoun_rules.csv` | Lỗi `chưa có trong bảng Characters` là gõ sai tên; lỗi `rule chồng khoảng hiệu lực` là hai rule cùng khoá bị chồng thời gian |
-| `[6/7] Cảnh` | Tạo khung cảnh từ `scene_break` | Dòng `!` (cảnh đã confirmed lệch biên) chỉ gặp ở chương 1–2, xem mục 11 |
-| `[7/7] Rule bao phủ` | Số đoạn thoại chưa có rule và các tổ hợp thiếu | Chỉ là cảnh báo |
+Xem [sổ tay](STAGE1_RUNBOOK.md). `prepare` vẫn nhận `--chapters` để lọc Excel. CLI chặn cập nhật nhãn khác dữ liệu đã lưu. Nếu cần so sánh hai bộ nhãn, dùng hai DB thử nghiệm độc lập.
 
 ### Xử lý các tổ hợp "chưa có rule"
 
@@ -368,7 +343,7 @@ Với chương mới, **kiểm tra kỹ xem quan hệ xưng hô có đổi khôn
 
 ```
 python stage1.py export --dry-run
-python stage1.py export
+python stage1.py export --apply
 ```
 
 **Chọn phần val (`"val"` trong cấu hình hoặc `--val`).** Chia như sau:

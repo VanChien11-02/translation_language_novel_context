@@ -7,7 +7,7 @@ Dùng Python của `.venv` theo [hướng dẫn thiết lập](../README.md). [r
 | `python run_tests.py` | Cả 6 nhóm offline bên dưới. Các biến kết nối SQL test và `BUNDLE` bị vô hiệu hóa cho lần chạy này. |
 | `python run_tests.py core` | Tiện ích trong `src/database`. Ba test cũ trong `test_core.py` bỏ qua nếu thiếu `translate.py`. |
 | `python run_tests.py shared` | Prompt, QA và đồng bộ mã. Đặt `PT_V1` trong phiên shell để đối chiếu template v1 nếu có. |
-| `python run_tests.py stage1` | Chuẩn bị, nhập và xuất. Runner thêm `PREPARE_DATA_TRAIN/steps` vào đường dẫn import. |
+| `python run_tests.py stage1` | Chuẩn bị, nhập và xuất. Runner chạy `tests/stage1/`, thêm thư mục Stage 1 và `steps/` vào đường dẫn import. Test dùng dữ liệu tạm, SQL giả lập và tokenizer giả lập. `python run_tests.py bundle` kiểm tra riêng bundle trên đĩa. |
 | `python run_tests.py stage2` | Kiểm thử công cụ Kaggle. Các ca cần dữ liệu val riêng báo bỏ qua. |
 | `python run_tests.py stage3` | Xuất, dịch giả lập, kiểm tra run, merge, import, so sánh và sheet. |
 | `python run_tests.py stage4` | Mở, đọc, lưu và đồng bộ Excel bằng dữ liệu thử. |

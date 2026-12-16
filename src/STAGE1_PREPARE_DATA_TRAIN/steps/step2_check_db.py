@@ -11,16 +11,16 @@ CONN_STR = os.environ.get(
 
 # Bảng và cột mà Stage 1 sẽ dùng (lấy từ ContextTranslate_full.sql)
 REQUIRED = {
-    "Books": ["BookId", "BookKey", "Title"],
-    "Chapters": ["ChapterId", "BookId", "ChapterNumber"],
+    "Books": ["BookId", "BookKey", "Title", "StyleGuide"],
+    "Chapters": ["ChapterId", "BookId", "ChapterNumber", "ChapterStatus", "TranslatedAt", "UpdatedAt"],
     "Characters": ["CharacterId", "BookId", "Name", "Gender", "CharacterKind"],
     "ChapterParagraphs": ["ParagraphId", "BookId", "ChapterId", "ChapterNumber", "ParaIndex",
                           "SourceEN", "TargetVI", "SourceHash", "Mode", "SpeakerId",
-                          "ListenerId", "SceneState", "SceneBreak", "IsConfirmed"],
+                          "ListenerId", "SceneState", "SceneBreak", "IsConfirmed", "AlignConf", "Flags"],
     "PronounRules": [],
     "GlossaryTerms": [],
     "ChapterScenes": [],
-    "StoryEvents": [],
+    "CharacterAliases": ["CharacterId", "AliasName", "AliasType", "IsConfirmed"],
 }
 
 

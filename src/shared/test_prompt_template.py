@@ -5,7 +5,7 @@ Chạy (trong thư mục src/shared):
     python test_prompt_template.py
 
 Đối chiếu thêm với template v1 cũ (kiểm tra mẫu CÓ NHÃN vẫn in y hệt v1):
-    Thêm PT_V1=src/PREPARE_DATA_TRAIN/prompt_template.py vào .env ở gốc repo.
+    Thêm PT_V1=src/STAGE1_PREPARE_DATA_TRAIN/prompt_template.py vào .env ở gốc repo.
     python test_prompt_template.py
 """
 import importlib.util

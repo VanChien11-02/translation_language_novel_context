@@ -20,7 +20,7 @@ import csv
 import sys
 from collections import defaultdict
 
-import s3_common  # noqa: F401  (thêm src/shared, PREPARE_DATA_TRAIN và steps vào sys.path)
+import s3_common  # noqa: F401  (thêm src/shared, STAGE1_PREPARE_DATA_TRAIN và steps vào sys.path)
 
 DEFAULT_MAX_RISK = 0.15
 SEL_SQL = ("SELECT ParaIndex, SourceEN, SceneBreak, TargetVI, IsConfirmed FROM dbo.ChapterParagraphs "

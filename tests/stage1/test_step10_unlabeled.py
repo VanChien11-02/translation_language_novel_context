@@ -9,7 +9,7 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+_STAGE1_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src", "STAGE1_PREPARE_DATA_TRAIN"))
 if _STAGE1_DIR not in sys.path:
     sys.path.insert(0, _STAGE1_DIR)
 
@@ -19,7 +19,7 @@ from steps import step11_prev_examples as S11
 from steps import step10b_rule_coverage as B
 from steps import step10c_rule_variants as V
 from steps.step9_context import GENDER_VI, NO_LISTENER, parse_names
-from steps.test_step10c_rule_variants import make_world, make_world2
+from test_step10c_rule_variants import make_world, make_world2
 
 
 def old_context(w, chunk, scope_text="", cap=16):
@@ -243,7 +243,7 @@ class GuessedModeRecords(unittest.TestCase):
 
     def test_template_is_v2_when_shared_dir_exists(self):
         if not os.path.isdir(S9._SHARED_DIR):
-            self.skipTest("không có thư mục src/shared cạnh PREPARE_DATA_TRAIN")
+            self.skipTest("không có thư mục src/shared cạnh STAGE1_PREPARE_DATA_TRAIN")
         self.assertEqual(S9.PT.TEMPLATE_VERSION, "v2")
         self.assertTrue(os.path.abspath(S9.PT.__file__).startswith(S9._SHARED_DIR))
 

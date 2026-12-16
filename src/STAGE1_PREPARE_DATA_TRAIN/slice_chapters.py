@@ -1,6 +1,6 @@
 """slice_chapters.py - cắt file txt nhiều chương (EN hoặc VI) thành file chỉ gồm các chương được chọn.
 Giữ nguyên định dạng gốc (dòng trống, kiểu xuống dòng, tiêu đề). Không đụng file gốc.
-Đặt ở src/PREPARE_DATA_TRAIN (cạnh check_chapter_files.py).
+Đặt ở src/STAGE1_PREPARE_DATA_TRAIN (cạnh check_chapter_files.py).
 
 Dùng khi một công cụ không có tuỳ chọn --chapters nhưng bạn không muốn nó nhìn thấy mọi chương
 (vd extract_seed.py chỉ nên đọc chương 11-90, để chương 91-100 làm tập kiểm tra chưa bị 'lộ'):

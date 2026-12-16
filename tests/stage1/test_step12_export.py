@@ -115,15 +115,7 @@ class WriteFiles(unittest.TestCase):
 
 class Stage1Config(unittest.TestCase):
     def test_max_pron_lines_is_a_config_key(self):
-        here = os.path.dirname(os.path.abspath(__file__))
-        parent = os.path.abspath(os.path.join(here, ".."))
-        if not os.path.isfile(os.path.join(parent, "stage1.py")):
-            self.skipTest("không thấy ../stage1.py")
-        sys.path.insert(0, parent)
-        try:
-            import stage1
-        except Exception as e:
-            self.skipTest(f"không import được stage1: {e}")
+        import stage1
         self.assertIn("max_pron_lines", stage1.DEFAULTS)
         self.assertIsNone(stage1.DEFAULTS["max_pron_lines"])
 
@@ -555,7 +547,7 @@ class ReviewedExport(unittest.TestCase):
 
     def test_reviewed_replay_and_val_hashes(self):
         from pathlib import Path
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "FINE_TUNE_MODEL" / "set_up_kaggle"))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src" / "FINE_TUNE_MODEL" / "set_up_kaggle"))
         from data_select import select_train
         w = make_world()
         w["paras"] = {ch: auto_paras(ch, 1) for ch in range(10, 16)}

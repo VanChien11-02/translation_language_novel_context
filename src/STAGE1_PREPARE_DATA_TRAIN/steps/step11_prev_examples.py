@@ -91,6 +91,8 @@ def take(cands, k, distinct=False):
         if pair not in pairs and len(chosen) < k:
             chosen.append(p)
             pairs.add(pair)
+            if len(chosen) == k:
+                return chosen
     for p in cands:
         if len(chosen) >= k:
             break
@@ -123,8 +125,10 @@ def pick_examples_unlabeled(w, chunk, scope_text="", k=MAX_EXAMPLES):
     present = set(present_characters(w, text))
     cands = earlier(w, chunk[0]["pos"])
     both = [p for p in cands if p["spk_id"] in present and p["lst_id"] in present]
-    only_spk = [p for p in cands if p["spk_id"] in present and p not in both]
-    return take(both, k, distinct=True) if len(both) >= k else take(both + only_spk, k, distinct=True)
+    if len(both) >= k:
+        return take(both, k, distinct=True)
+    only_spk = [p for p in cands if p["spk_id"] in present and p["lst_id"] not in present]
+    return take(both + only_spk, k, distinct=True)
 
 
 def as_examples(paras):

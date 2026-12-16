@@ -62,7 +62,7 @@ SQL Server (ContextTranslate) ◄───┤ [2] kiểm tra DB   [3] nạp đo�
 
 ## 3. Chi tiết 12 bước
 
-Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/PREPARE_DATA_TRAIN/steps/`). Các script ngoài và chính các bước trong `steps/` import thống nhất theo chuẩn `from steps.stepX import ...` (cần chạy lệnh từ `src/PREPARE_DATA_TRAIN/`, và `pyrightconfig.json` giúp VS Code/Pylance nhận diện sạch). Mọi bước ghi DB đều có `--dry-run` (chạy thử rồi hủy) và chạy lại không nhân đôi dữ liệu.
+Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/STAGE1_PREPARE_DATA_TRAIN/steps/`). Các script ngoài và chính các bước trong `steps/` import thống nhất theo chuẩn `from steps.stepX import ...` (cần chạy lệnh từ `src/STAGE1_PREPARE_DATA_TRAIN/`, và `pyrightconfig.json` giúp VS Code/Pylance nhận diện sạch). Mọi bước ghi DB đều có `--dry-run` (chạy thử rồi hủy) và chạy lại không nhân đôi dữ liệu.
 
 ### Bước 1 – Đọc Excel và kiểm tra nhãn (`step1_read_excel.py`)
 - **Việc làm:** đọc sheet `Annotate`, chuẩn hóa tên nhóm qua `canon_char_label`, kiểm tra trùng (chương, đoạn), `mode` (`MODES`), `speaker` (bắt buộc với speech/thought), `state` (`STATES` gồm 20 trạng thái, có `uncomfortable`, `recall`, `imagine`, `write`), `confirmed = Y`, có `source_en`.

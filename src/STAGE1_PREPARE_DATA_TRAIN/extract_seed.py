@@ -298,7 +298,7 @@ def classify_chars(found, old_chars):
     return ok, review
 
 
-def main():
+def main(argv=None, *, proposal_cache=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--en", required=True)
     ap.add_argument("--vi", help="tuỳ chọn: bản dịch tiếng Việt nếu đã có")
@@ -311,7 +311,7 @@ def main():
     ap.add_argument("--apply", action="store_true", help="ghi nối vào CSV (mặc định chỉ xem trước)")
     ap.add_argument("--no-cache", action="store_true", help="bắt buộc gọi lại Gemini API thay vì dùng cache lần chạy trước")
     ap.add_argument("--ctx-per-candidate", type=int, default=2, help="số đoạn ví dụ gửi cho mỗi ứng viên (mặc định 2)")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
 
     chars_path = os.path.join(a.seed_dir, "characters.csv")
     gloss_path = os.path.join(a.seed_dir, "glossary.csv")
@@ -365,6 +365,9 @@ def main():
 
     if a.offline:
         rows = sorted(((count_hits(w, all_en), w) for w in counts), reverse=True)
+        if proposal_cache is not None:
+            return [("character", dict(name=w, _hits=total, _ch=first_ctx[w][0], _para=first_ctx[w][1]))
+                    for total, w in rows]
         print(f"Ứng viên mới lọc được ({len(counts)}), xếp theo số lần xuất hiện thật trong văn bản:")
         for total, w in rows:
             ch, idx, p = first_ctx[w]
@@ -373,7 +376,7 @@ def main():
         return
 
     client_holder = {"client": None}
-    cache_dir = os.path.join(a.seed_dir, "llm_cache")
+    cache_dir = str(proposal_cache) if proposal_cache is not None else os.path.join(a.seed_dir, "llm_cache")
     found_chars, found_gloss, failed = [], [], []
 
     for ch in sorted(en_ch):
@@ -436,6 +439,10 @@ def main():
                 _hits=count_hits(src, all_en), _ch=ch,
             ))
 
+    if proposal_cache is not None:
+        if failed:
+            raise ValueError(f"Gemini chưa hoàn tất chương {failed}.")
+        return [("character", r) for r in found_chars] + [("glossary", r) for r in found_gloss]
     ok_chars, review_chars = classify_chars(found_chars, old_chars)
     ok_gloss = [g for g in found_gloss if g["_hits"] >= 1]
     review_gloss = [(g, "thuật ngữ không xuất hiện nguyên văn trong bản gốc") for g in found_gloss if g["_hits"] < 1]

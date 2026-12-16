@@ -19,8 +19,8 @@ def setup_paths(extra=()):
     Trên Colab, nếu mọi file nằm chung một thư mục phẳng thì các thư mục không tồn tại sẽ bị bỏ qua."""
     cands = [os.path.join(SRC_DIR, "shared"),                          # bản chuẩn prompt_template, para_mode, translation_qa...
              os.path.join(SRC_DIR, "FINE_TUNE_MODEL", "set_up_kaggle"),                 # model_adapter / quality_checks có thể nằm ở đây
-             os.path.join(SRC_DIR, "PREPARE_DATA_TRAIN"),
-             os.path.join(SRC_DIR, "PREPARE_DATA_TRAIN", "steps"),
+             os.path.join(SRC_DIR, "STAGE1_PREPARE_DATA_TRAIN"),
+             os.path.join(SRC_DIR, "STAGE1_PREPARE_DATA_TRAIN", "steps"),
              os.path.join(SRC_DIR, "/content/drive/MyDrive/Colab_Notebooks/AI_translation"),
              os.path.join(SRC_DIR, "/content/drive/MyDrive/Colab_Notebooks/AI_translation/set_up", "file_py"),
              os.path.join(SRC_DIR, "/content/drive/MyDrive/Colab_Notebooks/AI_translation/set_up", "shared"),

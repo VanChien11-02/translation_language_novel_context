@@ -22,7 +22,7 @@ class SyncSharedTest(unittest.TestCase):
         self.shared = self.root / "src" / "shared"
         write(self.shared / "prompt_template.py", b"A\nline2\n")
         self.same = self.root / "src" / "FINE-TUNE_MODEL" / "prompt_template.py"
-        self.diff = self.root / "src" / "PREPARE_DATA_TRAIN" / "prompt_template.py"
+        self.diff = self.root / "src" / "STAGE1_PREPARE_DATA_TRAIN" / "prompt_template.py"
         self.eol = self.root / "src" / "TRANSLATION_CHAPTER" / "prompt_template.py"
         self.bundle = self.root / "data" / "export" / "drive_bundle" / "prompt_template.py"
         self.legacy = self.root / "src" / "legacy" / "old" / "prompt_template.py"

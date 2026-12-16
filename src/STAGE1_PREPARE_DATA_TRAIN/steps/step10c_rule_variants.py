@@ -1,5 +1,5 @@
 """Bước 10c: so sánh các BIẾN THỂ cách chọn dòng <pronouns> cho prompt không nhãn. Chỉ ĐỌC từ DB, không ghi gì.
-Đặt cùng thư mục với step10b_rule_coverage.py (src/PREPARE_DATA_TRAIN/steps).
+Đặt cùng thư mục với step10b_rule_coverage.py (src/STAGE1_PREPARE_DATA_TRAIN/steps).
 
 Chưa sửa step10. Mỗi biến thể là một cách dựng danh sách dòng xưng hô; công cụ đo xem biến thể nào đưa ĐÚNG dòng
 rule vào prompt cho nhiều câu thoại hơn, với cùng chi phí (số dòng / số ký tự).
