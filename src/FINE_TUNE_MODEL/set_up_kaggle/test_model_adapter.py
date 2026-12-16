@@ -40,7 +40,10 @@ class Fake:
 
 
 def recs():
-    with open(os.path.join(BUNDLE, "val_labeled.jsonl"), encoding="utf-8") as f:
+    path = os.path.join(BUNDLE, "val_labeled.jsonl")
+    if not os.environ.get("BUNDLE") and not os.path.isfile(path):
+        raise unittest.SkipTest("Set BUNDLE to run adapter tests with val_labeled.jsonl")
+    with open(path, encoding="utf-8") as f:
         return [json.loads(l) for l in f if l.strip()]
 
 

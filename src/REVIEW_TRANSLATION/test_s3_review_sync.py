@@ -112,6 +112,17 @@ class Write(unittest.TestCase):
         self.assertEqual(SY.apply_to_lines(self.path.read_text(encoding="utf-8").split("\n"), {}),
                          self.path.read_text(encoding="utf-8").split("\n"))
 
+    def test_invalid_workbook_releases_input(self):
+        from openpyxl import Workbook
+        xlsx = self.ws / "invalid.xlsx"
+        wb = Workbook()
+        wb.active.title = "Đọc"
+        wb.active.append(["Mã"])
+        wb.save(xlsx)
+        with self.assertRaisesRegex(ValueError, "thiếu cột"):
+            SY.read_excel(xlsx, 104)
+        xlsx.rename(self.ws / "corrected.xlsx")
+
     def test_sync_chapter_end_to_end(self):
         from openpyxl import Workbook
         wb = Workbook()

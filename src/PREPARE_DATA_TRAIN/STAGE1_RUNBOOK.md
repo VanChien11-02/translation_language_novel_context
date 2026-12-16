@@ -9,12 +9,13 @@ Tài liệu này là **checklist thực hành từng bước** từ lúc có 2 f
 ## Bước 0: Mở Terminal & kích hoạt môi trường (Làm 1 lần đầu phiên)
 
 ```powershell
-cd E:\app\translation_language_novel_context
+# Bắt đầu từ thư mục gốc của repo
+$Repo = $PWD.Path
 .\.venv\Scripts\Activate.ps1
-cd src\PREPARE_DATA_TRAIN
+Set-Location src\PREPARE_DATA_TRAIN
 ```
 
-- Đảm bảo trong file `.env` ở gốc repo (`E:\app\translation_language_novel_context\.env`) đã có `GEMINI_API_KEY=...`.
+- Đảm bảo trong file `.env` ở gốc repo đã có `GEMINI_API_KEY=...`.
 
 ---
 
@@ -24,8 +25,8 @@ Kiểm tra tiêu đề chương (`Chapter N: ...` / `Chương N: ...`), mã hóa
 
 ```powershell
 python check_chapter_files.py `
-  --en E:\app\translation_language_novel_context\data\source_en\chapter_5_10_en.txt `
-  --vi E:\app\translation_language_novel_context\data\target_vi\chuong_5_10_vi.txt
+  --en $Repo\data\source_en\chapter_5_10_en.txt `
+  --vi $Repo\data\target_vi\chuong_5_10_vi.txt
 ```
 
 - **Tiêu chí qua bước:** Mục `LỖI` phải trống (0 lỗi). Nếu có dòng rác/ghi chú tác giả ở đầu/cuối chương làm lệch nhiều đoạn, sửa trực tiếp trong file `.txt` rồi chạy lại lệnh trên.
@@ -39,17 +40,17 @@ Phát hiện nhân vật/nhóm/thuật ngữ/tiếng động mới chưa có tro
 ```powershell
 # 2.1. Chạy xem trước (chưa ghi vào CSV)
 python extract_seed.py `
-  --en E:\app\translation_language_novel_context\data\source_en\chapter_1_100_en.txt `
-  --vi E:\app\translation_language_novel_context\data\target_vi\chuong_1_100_vi.txt `
-  --seed-dir E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --en $Repo\data\source_en\chapter_1_100_en.txt `
+  --vi $Repo\data\target_vi\chuong_1_100_vi.txt `
+  --seed-dir $Repo\data\transfer_and_annotation\seed `
   --chapters 51-70 `
   --with-glossary --model gemini-3.1-flash-lite
 
 # 2.2. Ghi nối các mục hợp lệ vào characters.csv & glossary.csv (tự dùng lại cache từ bước 2.1, không gọi lại API)
 python extract_seed.py `
-  --en E:\app\translation_language_novel_context\data\source_en\chapter_1_100_en.txt `
-  --vi E:\app\translation_language_novel_context\data\target_vi\chuong_1_100_vi.txt `
-  --seed-dir E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --en $Repo\data\source_en\chapter_1_100_en.txt `
+  --vi $Repo\data\target_vi\chuong_1_100_vi.txt `
+  --seed-dir $Repo\data\transfer_and_annotation\seed `
   --chapters 51-70 `
   --with-glossary --model gemini-3.1-flash-lite --apply
 ```
@@ -65,10 +66,10 @@ python extract_seed.py `
 
 ```powershell
 python align_clean.py `
-  --source E:\app\translation_language_novel_context\data\source_en\chapter_5_10_en.txt `
-  --target E:\app\translation_language_novel_context\data\target_vi\chuong_5_10_vi.txt `
-  --chars-csv E:\app\translation_language_novel_context\data\transfer_and_annotation\seed\characters.csv `
-  --out E:\app\translation_language_novel_context\data\chapters_5_10\out
+  --source $Repo\data\source_en\chapter_5_10_en.txt `
+  --target $Repo\data\target_vi\chuong_5_10_vi.txt `
+  --chars-csv $Repo\data\transfer_and_annotation\seed\characters.csv `
+  --out $Repo\data\chapters_5_10\out
 ```
 
 - **Việc cần làm:**
@@ -84,9 +85,9 @@ Kiểm tra nhanh tên nhân vật viết sai chính tả (như `Sensi`), từ x�
 
 ```powershell
 python steps\step6c_qa_pronouns.py --unlabeled `
-  --xlsx E:\app\translation_language_novel_context\data\chapters_5_10\out\annotation_sheet.xlsx `
-  --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
-  --out E:\app\translation_language_novel_context\data\chapters_5_10\out\qa_unlabeled_ch5_10.md
+  --xlsx $Repo\data\chapters_5_10\out\annotation_sheet.xlsx `
+  --seed $Repo\data\transfer_and_annotation\seed `
+  --out $Repo\data\chapters_5_10\out\qa_unlabeled_ch5_10.md
 ```
 
 - Mở xem file `qa_unlabeled_ch5_10.md`, nếu phát hiện lỗi dịch/chính tả trong `target_vi` thì sửa trong `annotation_sheet.xlsx`, lưu và **đóng Excel** trước khi qua Bước 5.
@@ -101,17 +102,17 @@ python steps\step6c_qa_pronouns.py --unlabeled `
 ```powershell
 # 5.1. Xem trước số cảnh và số request API dự kiến (không tốn quota)
 python auto_label.py `
-  --xlsx E:\app\translation_language_novel_context\data\chapters_5_10\out\annotation_sheet.xlsx `
-  --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
-  --few-shot-xlsx E:\app\translation_language_novel_context\data\transfer_and_annotation\annotation_sheet_annotated.xlsx `
+  --xlsx $Repo\data\chapters_5_10\out\annotation_sheet.xlsx `
+  --seed $Repo\data\transfer_and_annotation\seed `
+  --few-shot-xlsx $Repo\data\transfer_and_annotation\annotation_sheet_annotated.xlsx `
   --chapters 5-6 --dry-run
 
 # 5.2. Chạy thật (thêm --delay 4.5 để an toàn dưới giới hạn 15 RPM của gemini-3.1-flash-lite;
 # có sẵn timeout 45s/request, có thể thêm --retries 1 để bỏ qua nhanh khi server 503 quá tải)
 python auto_label.py `
-  --xlsx E:\app\translation_language_novel_context\data\chapters_5_10\out\annotation_sheet.xlsx `
-  --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
-  --few-shot-xlsx E:\app\translation_language_novel_context\data\transfer_and_annotation\annotation_sheet_annotated.xlsx `
+  --xlsx $Repo\data\chapters_5_10\out\annotation_sheet.xlsx `
+  --seed $Repo\data\transfer_and_annotation\seed `
+  --few-shot-xlsx $Repo\data\transfer_and_annotation\annotation_sheet_annotated.xlsx `
   --chapters 5-6 --delay 4.5
 ```
 
@@ -131,14 +132,14 @@ python auto_label.py `
 ```powershell
 # 6.1. Chạy thử (--dry-run) để kiểm tra xem còn dòng nào sót 'không rõ' hay sai tên nhân vật không
 python auto_label.py `
-  --xlsx E:\app\translation_language_novel_context\data\chapters_5_10\out\annotation_sheet.xlsx `
-  --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --xlsx $Repo\data\chapters_5_10\out\annotation_sheet.xlsx `
+  --seed $Repo\data\transfer_and_annotation\seed `
   --chapters 5-6 --merge-llm --dry-run
 
 # 6.2. Khi "Bỏ qua do lỗi dữ liệu llm_*: 0 dòng", chạy gộp thật
 python auto_label.py `
-  --xlsx E:\app\translation_language_novel_context\data\chapters_5_10\out\annotation_sheet.xlsx `
-  --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --xlsx $Repo\data\chapters_5_10\out\annotation_sheet.xlsx `
+  --seed $Repo\data\transfer_and_annotation\seed `
   --chapters 5-6 --merge-llm
 ```
 
@@ -153,14 +154,14 @@ Sau khi gộp nhãn xong, kiểm tra các cặp nhân vật mới chưa có tron
 ```powershell
 # 7.1. Xem gợi ý các rule xưng hô còn thiếu (bỏ --offline để dùng Gemini 1 request, hoặc thêm --offline nếu muốn chạy 0đ)
 python suggest_pronoun_rules.py `
-  --xlsx E:\app\translation_language_novel_context\data\chapters_5_10\out\annotation_sheet.xlsx `
-  --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --xlsx $Repo\data\chapters_5_10\out\annotation_sheet.xlsx `
+  --seed $Repo\data\transfer_and_annotation\seed `
   --chapters 5-10
 
 # 7.2. Ghi nối các dòng vừa xem trước vào cuối seed\pronoun_rules.csv (cột confirmed để trống để bạn tự kiểm)
 # Lưu ý: không cần truyền lại --xlsx hay gọi lại Gemini API vì script tự đọc từ seed\llm_cache\last_pronoun_suggestions.json
 python suggest_pronoun_rules.py `
-  --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --seed $Repo\data\transfer_and_annotation\seed `
   --apply
 ```
 
@@ -172,8 +173,8 @@ python suggest_pronoun_rules.py `
 
 ```powershell
 python steps\step6c_qa_pronouns.py `
-  --xlsx E:\app\translation_language_novel_context\data\chapters_5_10\out\annotation_sheet.xlsx `
-  --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
+  --xlsx $Repo\data\chapters_5_10\out\annotation_sheet.xlsx `
+  --seed $Repo\data\transfer_and_annotation\seed `
   --chapters 5-10
 ```
 
@@ -187,7 +188,7 @@ python steps\step6c_qa_pronouns.py `
 
 ## Bước 8: Nạp vào SQL Server (`stage1.py prepare`)
 
-1. Mở file `src\PREPARE_DATA_TRAIN\stage1_config.json`, đảm bảo danh sách `"xlsx"` có đủ các file Excel đã làm:
+1. Điều chỉnh các đường dẫn tuyệt đối theo máy trong [stage1_config.json](stage1_config.json). Nếu cấu hình tokenizer, cài thêm transformers và kiểm tra quyền truy cập model. Để bỏ bước đo token, đặt tokenizer thành null. Với dữ liệu mẫu dưới đây, đảm bảo danh sách `"xlsx"` có đủ các file Excel đã làm:
    ```json
    {
      "xlsx": [
@@ -239,5 +240,10 @@ python stage1.py export
 
 ## Bước 10: Nhập cuốn chiếu từng đợt chương KHÔNG gán nhãn tay (`step13_ingest.py`)
 
-Hướng dẫn chi tiết cách chạy từng đợt (`11–30`, `31–50`, `51–70`, `71–90`) kèm giải thích toàn bộ cột/dòng đầu ra đã được chuyển sang tài liệu riêng tại:
-👉 **[`docs/STAGE1_UNLABELED_BATCH_RUNBOOK.md`](../../docs/STAGE1_UNLABELED_BATCH_RUNBOOK.md)**
+Nếu đang ở thư mục Stage 1, trở về gốc bằng `Set-Location $Repo`. Thay hai đường dẫn bằng cặp file có tiêu đề chương phù hợp. Chọn đúng dải chương.
+
+```powershell
+python src/PREPARE_DATA_TRAIN/steps/step13_ingest.py --en data/source_en/chapter_1_100_en.txt --vi data/target_vi/chuong_1_100_vi.txt --chapters 11-30 --no-db
+```
+
+Bỏ `--no-db` để kiểm tra với SQL trong giao dịch thử. Chỉ thêm `--apply` khi bảng căn đoạn đúng. Xem `docs/STAGE1_UNLABELED_BATCH_RUNBOOK.md` nếu có tài liệu local. Tiếp tục bước xuất dữ liệu ở trên rồi chuyển sang [Stage 2](../FINE_TUNE_MODEL/README.md).

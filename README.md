@@ -1,186 +1,82 @@
-# ContextTranslate — Hệ thống Dịch Tiểu Thuyết AI (SQL Server RAG + Qwen3-4B QLoRA)
+# ContextTranslate
 
-Hệ thống dịch tiểu thuyết Anh – Việt tự động kết hợp cơ sở dữ liệu **SQL Server (ContextTranslateDB)** để quản lý ngữ cảnh động (nhân vật, ma trận xưng hô theo trạng thái cảm xúc, câu mẫu đã duyệt, mã băm chống dịch lặp) cùng mô hình **Qwen3-4B-Instruct** được tinh chỉnh bằng **Unsloth QLoRA 4-bit** trên **Google Colab GPU T4** thông qua cầu nối đồng bộ **Google Drive**.
+Dịch tiểu thuyết Anh → Việt theo ngữ cảnh. SQL Server lưu nhân vật, cách xưng hô và thuật ngữ. **Gemma-4-E4B** cùng LoRA adapter dịch từng nhóm đoạn trên GPU. Người đọc sửa và chốt từng chương trên máy local.
 
----
+**Đã có adapter và muốn dịch chương mới?** Bắt đầu ở [Stage 3](src/STAGE3_TRANSLATE/STAGE3_HUONG_DAN.md). Nếu đã có bản dịch máy và muốn sửa, mở [Stage 4 qua Excel](src/REVIEW_TRANSLATION/STAGE4_EXCEL_QUICKSTART.md). Chỉ quay lại Stage 1–2 khi chuẩn bị dữ liệu hoặc huấn luyện.
 
-## 1. Kiến trúc tổng thể (4 Giai đoạn khép kín)
+## Bản đồ công việc
 
-```text
-[GIAI ĐOẠN 1: PREPARE DATA TRAIN]
-Bản gốc (.txt/.docx) + Bản dịch mẫu (.txt/.docx)
-   │  (1. Align & Clean bằng Python)
-   ▼
-File CSV nháp (source_en, target_vi, chapter, speaker, listener, scene, human_reviewed)
-   │  (2. Kiểm duyệt trên Excel -> bật human_reviewed = 1)
-   ▼
-SQL Server (ContextTranslateDB: Books, Characters, PronounRules, TranslationExamples)
-   │  (3. JOIN & Export JSONL)
-   ▼
-data_train.jsonl (Đồng bộ lên Google Drive)
+| Mục đích | Điểm bắt đầu | Đầu ra |
+| --- | --- | --- |
+| 1 · Chuẩn bị EN–VI | [Hướng dẫn Stage 1](src/PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md) · Có nhãn dùng `stage1.py prepare`. Chưa có nhãn dùng `steps/step13_ingest.py`. Sau đó `stage1.py export` | SQL, train/val, `drive_bundle` và manifest |
+| 2 · Huấn luyện và đánh giá | [Hướng dẫn Gemma-4-E4B](src/FINE_TUNE_MODEL/README.md) · Chạy trên GPU với bundle đã xuất | Adapter, `results.json` và kết quả val |
+| 3 · Dịch chương | [Hướng dẫn Stage 3](src/STAGE3_TRANSLATE/STAGE3_HUONG_DAN.md) · Chương EN, SQL và adapter | Kết quả JSONL, `run_manifest.json`, bản đọc hoặc bản nháp SQL |
+| 4 · Hiệu đính | [Excel](src/REVIEW_TRANSLATION/STAGE4_EXCEL_QUICKSTART.md) hoặc [TXT](src/REVIEW_TRANSLATION/STAGE4_REVIEW_RETRAIN.md) · Cần đúng run đã nhập SQL | Tiến độ, bản sửa, chương đã chốt |
 
-[GIAI ĐOẠN 2: FINE-TUNE MODEL TRÊN GOOGLE COLAB]
-data_train.jsonl + Base Model (Qwen3-4B-Instruct 4-bit)
-   │  (Huấn luyện bằng Unsloth QLoRA + train_on_responses_only)
-   ▼
-LoRA Adapter (~100MB lưu cố định trên Google Drive)
-
-[GIAI ĐOẠN 3: TRANSLATE NEW CHAPTER (SQL RAG + QLORA)]
-Chương mới tiếng Anh (.txt/.docx)
-   │  (1. Chia đoạn thông minh + Tính SourceHash & ContextHash)
-   ▼
-Nhánh 3A: AI Context Analyzer (Phát hiện nhân vật mới & sự kiện đổi ngôi xưng SceneState)
-   │  (2. Truy xuất SQL RAG: StyleGuide + PronounRules + Few-shot Examples đã duyệt)
-   ▼
-pending_chunks.json ──(Google Colab GPU T4 + LoRA Adapter)──► translated_chunks.json
-   │  (3. Cập nhật TargetVI, InputTokens, OutputTokens vào bảng TranslationChunks)
-   ▼
-Bản dịch hoàn chỉnh (.txt)
-
-[GIAI ĐOẠN 4: VÒNG LẶP HẬU KIỂM & CẢI THIỆN MODEL (ACTIVE LEARNING)]
-Người dùng sửa lỗi bản dịch (ReviewedVI <> TargetVI)
-   ├──► Ngắn hạn (0 phút): Tự động nạp câu đã sửa vào TranslationExamples (IsApproved = 1) làm RAG mẫu ngay cho chương sau.
-   └──► Dài hạn (Định kỳ): Xuất lại data_train.jsonl để Fine-tune nâng cấp LoRA Adapter.
+```mermaid
+flowchart LR
+  A["EN + VI"] --> B["1 · Chuẩn bị"]
+  B --> DB[(SQL Server)]
+  B -->|drive_bundle| C["2 · Huấn luyện"]
+  E["Chương EN"] --> F["3 · Nhập và kiểm tra"]
+  F --> DB
+  DB -->|ngữ cảnh| P["Xuất pending"]
+  P --> G["GPU · Dịch"]
+  C -->|adapter| G
+  G --> R["JSONL + manifest"]
+  R --> M["Ghép bản đọc"]
+  R --> I["Nhập nháp SQL"]
+  R --> Q["So với bản người nếu có"]
+  I --> H["4 · Duyệt và chốt"]
+  H -->|bản duyệt| DB
 ```
 
----
+## Thiết lập và kiểm tra trên Windows
 
-## 2. Yêu cầu hệ thống
-
-- **Cơ sở dữ liệu:** SQL Server Database Engine đang chạy và SQL Server Management Studio (SSMS).
-- **Trình điều khiển kết nối:** Microsoft ODBC Driver 17 hoặc ODBC Driver 18 for SQL Server.
-- **Môi trường máy cá nhân:** Windows, Python >= 3.10, ứng dụng **Google Drive for Desktop** (ánh xạ Google Drive thành ổ đĩa cục bộ, ví dụ `G:\My Drive\NovelAI`).
-- **Môi trường huấn luyện & suy luận AI:** Tài khoản Google Colab (sử dụng GPU T4 miễn phí).
-
----
-
-## 3. Cấu trúc thư mục dự án
-
-### Trên máy tính cá nhân (Local Repo)
-- `sql/01_schema.sql`: Kịch bản khởi tạo cơ sở dữ liệu `ContextTranslateDB` và 6 bảng cốt lõi.
-- `generate_draft_csv.py`: Tách câu từ file gốc và bản dịch, tự động gợi ý nhãn nhân vật và xuất file CSV nháp.
-- `import_csv_to_sql.py`: Đồng bộ file CSV đã kiểm duyệt trên Excel vào các bảng trong SQL Server.
-- `stage2_step1_export_train_json.py`: Kết xuất các câu mẫu `IsApproved = 1` kèm ngữ cảnh xưng hô ra file `data_train.jsonl`.
-- `stage3_step1_export_rag.py`: Băm chương tiếng Anh mới thành các đoạn nhỏ, truy xuất ngữ cảnh RAG và xuất `pending_chunks.json`.
-- `stage3_step3_sync_and_merge.py`: Đọc kết quả từ Colab, cập nhật `TargetVI` và thống kê Token vào SQL Server, ghép thành file `.txt` hoàn chỉnh.
-- `stage4_feedback_loop.py`: Thu hoạch các câu do người dùng sửa lỗi (`ReviewedVI`) đưa ngược về bảng `TranslationExamples`.
-- `Qwen3_4B_Novel_Translation_RAG_QLoRA.ipynb`: Notebook chạy trên Google Colab cho Giai đoạn 2 và Giai đoạn 3.
-
-### Trên Google Drive (`/MyDrive/NovelAI/`)
-- `dataset/data_train.jsonl`: Dữ liệu huấn luyện xuất từ SQL Server.
-- `lora_adapter/`: Nơi lưu trữ bộ trọng số QLoRA sau khi Fine-tune.
-- `input/pending_chunks.json`: Gói dữ liệu các đoạn văn chờ dịch kèm ngữ cảnh SQL RAG.
-- `output/translated_chunks.json`: Kết quả dịch và số lượng token tiêu thụ do Colab trả về.
-
----
-
-## 4. Hướng dẫn cài đặt & Khởi tạo Database
-
-### Bước 1: Tạo cơ sở dữ liệu trong SSMS
-1. Mở **SSMS**, đăng nhập vào SQL Server.
-2. Mở file `sql/01_schema.sql` và nhấn **Execute (F5)**.
-3. Kiểm tra trong `Databases -> ContextTranslateDB -> Tables` đảm bảo đã có đủ 6 bảng:
-   - `dbo.Books`: Lưu thông tin truyện (`BookKey`, `Title`, `Genre`, `StyleGuide`).
-   - `dbo.Characters`: Danh sách nhân vật theo từng bộ truyện.
-   - `dbo.PronounRules`: Ma trận xưng hô 2 chiều (`SpeakerId`, `ListenerId`, `SceneState`, `SelfPronoun`, `AddressPronoun`).
-   - `dbo.TranslationExamples`: Kho câu dịch mẫu Anh – Việt có cờ kiểm duyệt `IsApproved`.
-   - `dbo.Chapters`: Quản lý danh sách chương và bản tóm tắt diễn biến (`SummaryVI`).
-   - `dbo.TranslationChunks`: Lưu từng đoạn dịch, mã băm `SourceHash`, `ContextHash`, tên mô hình `ModelName` và số lượng `InputTokens`, `OutputTokens`.
-
-*(Lưu ý: File SQL chứa lệnh `GO`, bắt buộc chạy trực tiếp trong SSMS hoặc `sqlcmd`, không chạy nguyên file qua `cursor.execute()` của `pyodbc`).*
-
-### Bước 2: Cài đặt thư viện Python dưới máy cá nhân
-Mở PowerShell tại thư mục dự án:
+Chạy PowerShell từ gốc repo. Đã kiểm tra với Python 3.13.5. Nếu đã có `.venv`, bỏ qua dòng tạo môi trường.
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install pandas pyodbc python-docx
-Copy-Item .env.example .env
+python -m venv .venv
+$env:Path = (Resolve-Path .venv/Scripts).Path + ';' + $env:Path
+python -m pip install -r requirements.txt
+python run_tests.py
 ```
 
-### Bước 3: Cấu hình kết nối trong file `.env`
-```dotenv
-SQL_SERVER=localhost
-SQL_DATABASE=ContextTranslateDB
-SQL_DRIVER=ODBC Driver 18 for SQL Server
-SQL_TRUST_SERVER_CERTIFICATE=yes
-SQL_USER=
-SQL_PASSWORD=
-DRIVE_BASE_DIR=G:\My Drive\NovelAI
-```
-- Nếu dùng **Windows Authentication**, để trống `SQL_USER` và `SQL_PASSWORD`.
-- Nếu dùng **SQL Express**, đổi `SQL_SERVER=localhost` thành `SQL_SERVER=.\SQLEXPRESS`.
+Lệnh cuối chạy các nhóm offline, không cần SQL Server, GPU hay dữ liệu truyện riêng. Xem [cách chạy từng nhóm, bundle và SQL](tests/README.md). Lệnh `python src/shared/sync_shared.py check` kiểm tra các bản sao mã dùng chung mà không ghi file.
 
----
+- **SQL Server** · Làm theo [hướng dẫn tạo và kiểm tra DB](sql/README.md). Luồng chính đọc `CTX_CONN`. Các biến `SQL_*` trong `.env.example` dành cho lớp kết nối riêng trong `src/database`.
+- **Dữ liệu và API** · Kiểm tra đường dẫn trong [stage1_config.json](src/PREPARE_DATA_TRAIN/stage1_config.json) trước khi chạy. Chỉ cấu hình khóa API cho bước gọi dịch vụ cần khóa. Giữ bí mật trong môi trường cục bộ.
+- **GPU** · Chọn `--model gemma-4-e4b` và đúng adapter của nó. Các ví dụ Qwen3 hoặc Gemma 3 trong notebook phục vụ đối chiếu. Không chạy toàn bộ notebook liên tiếp.
 
-## 5. Quy trình vận hành từng giai đoạn
+## Dịch một chương khi đã có adapter
 
-### Giai đoạn 1: Chuẩn bị dữ liệu huấn luyện (Prepare Data Train)
-1. **Tạo file CSV nháp từ bản gốc và bản dịch mẫu:**
-   ```powershell
-   python generate_draft_csv.py
-   ```
-2. **Kiểm duyệt trên Excel:** Mở file CSV sinh ra, lọc các dòng có `human_reviewed = 0`, kiểm tra cột `speaker`, `listener`, `scene` (`worried`, `hostile`, `urgent`, `warning`, `monologue`, `normal`) rồi đổi `human_reviewed` thành `1`.
-3. **Nạp CSV vào SQL Server và xuất JSONL lên Google Drive:**
-   ```powershell
-   python import_csv_to_sql.py
-   python stage2_step1_export_train_json.py
-   ```
+1. **Local** · Với chương chỉ có EN, chạy `s3_ingest.py` để xem trước, kiểm tra các đoạn bị loại rồi mới thêm `--apply`. Chạy `s3_report.py` và duyệt các quy tắc cần bổ sung.
+2. **Local → GPU** · `s3_export_pending.py` xuất JSONL và manifest. Gửi cả thư mục. Nếu thay đổi nguồn, quy tắc hoặc glossary, xuất lại pending trước khi dịch.
+3. **GPU → local** · `s3_translate.py` dịch với adapter và bundle phù hợp. Tải cả thư mục run về `output/`. Dùng thư mục mới khi đổi adapter, cấu hình hay ngữ cảnh.
+4. **Chọn đầu ra** · `s3_merge.py` tạo bản đọc offline. `s3_import.py` xem trước thay đổi SQL, thêm `--apply` sau khi kiểm tra. `s3_compare.py` cần bản người trong DB. Ba thao tác dùng cùng kết quả.
+5. **Duyệt** · Sau khi nhập nháp, chạy `stage4.py open`, tạo bảng bằng `s3_review_sheet.py`, xem trước bằng `s3_review_sync.py` rồi lưu theo [hướng dẫn Excel](src/REVIEW_TRANSLATION/STAGE4_EXCEL_QUICKSTART.md).
 
-### Giai đoạn 2: Tinh chỉnh mô hình trên Google Colab (Fine-tune QLoRA)
-1. Tải file `Qwen3_4B_Novel_Translation_RAG_QLoRA.ipynb` lên Google Colab và chọn **Runtime -> Change runtime type -> T4 GPU**.
-2. Chạy ô **Bước 1** để kết nối Google Drive và ô **Giai đoạn 2** để huấn luyện `Qwen3-4B-Instruct` với dữ liệu từ `data_train.jsonl`.
-3. Sau khi hoàn tất, bộ trọng số LoRA (~100MB) được lưu tự động vào `/MyDrive/NovelAI/lora_adapter/`.
+Ví dụ ghép lại run Gemma 4 có sẵn trên máy, không kết nối SQL. Cần hai thư mục dữ liệu tương ứng. Đổi `--out` nếu đã có bản ghép cần giữ.
 
-### Giai đoạn 3: Dịch chương mới kết hợp SQL RAG + QLoRA
-1. **Dưới máy cá nhân — Băm chương mới và đóng gói ngữ cảnh RAG:**
-   ```powershell
-   python stage3_step1_export_rag.py
-   ```
-   *(Hệ thống chỉ xuất những đoạn có mã băm `SourceHash` hoặc `ContextHash` mới, tự động bỏ qua các đoạn đã dịch không thay đổi ngữ cảnh).*
-2. **Trên Google Colab — Chạy suy luận hàng loạt (Batch Inference):**
-   Chạy ô **Giai đoạn 3** trong Notebook để dịch từng đoạn kèm cơ chế lưu Checkpoint chống ngắt kết nối.
-3. **Dưới máy cá nhân — Đồng bộ kết quả về SQL Server và ghép file `.txt`:**
-   ```powershell
-   python stage3_step3_sync_and_merge.py
-   ```
-
-### Giai đoạn 4: Hiệu đính bản dịch & Học liên tục (Feedback Loop)
-Khi phát hiện câu dịch chưa mượt, cập nhật bản sửa vào cột `ReviewedVI` trong bảng `dbo.TranslationChunks` rồi chạy:
 ```powershell
-python stage4_feedback_loop.py
-```
-Các câu đã sửa sẽ tự động được tách và thêm vào bảng `dbo.TranslationExamples` với `IsApproved = 1` để phục vụ ngay cho lượt truy xuất RAG ở chương kế tiếp.
-
----
-
-## 6. Các câu truy vấn kiểm tra nhanh trong SSMS
-
-```sql
-USE ContextTranslateDB;
-
--- 1. Xem ma trận xưng hô giữa các nhân vật theo từng trạng thái cảm xúc (SceneState):
-SELECT s.Name AS Speaker, l.Name AS Listener, r.SceneState,
-       r.SelfPronoun, r.AddressPronoun, r.Notes
-FROM dbo.PronounRules r
-JOIN dbo.Characters s ON s.BookId = r.BookId AND s.CharacterId = r.SpeakerId
-JOIN dbo.Characters l ON l.BookId = r.BookId AND l.CharacterId = r.ListenerId
-WHERE r.BookId = 1;
-
--- 2. Kiểm tra tiến độ dịch và số lượng Token tiêu thụ theo từng chương:
-SELECT c.ChapterNumber, t.ChunkIndex, t.SourceEN, t.TargetVI,
-       t.ModelName, t.InputTokens, t.OutputTokens, t.UpdatedAt
-FROM dbo.TranslationChunks t
-JOIN dbo.Chapters c ON c.ChapterId = t.ChapterId
-ORDER BY c.ChapterNumber, t.ChunkIndex;
+$pending = 'data/out/out_ch102_105'
+$run = 'output/ch102-105-gemma-4-e4b-ch1-90-full-v1'
+python src/STAGE3_TRANSLATE/s3_merge.py --pending $pending --translated $run --out data/merge/check_gemma4
 ```
 
----
+## Tìm file ở đâu
 
-## 7. Xử lý lỗi thường gặp (Troubleshooting)
+| Thư mục | Vai trò |
+| --- | --- |
+| `src/` | Bốn stage, [mã dùng chung](src/shared/) và [tiện ích DB](src/database/). Xem [danh mục Stage 3](src/STAGE3_TRANSLATE/README.md) để phân biệt lệnh với thư viện. |
+| `sql/`, `tests/` | Schema, migration, hướng dẫn kiểm thử và test cũ. Các test theo stage nằm cạnh mã nguồn. |
+| `data/`, `input/` | Nguồn, seed, bộ train, pending, báo cáo và bản ghép. Git chỉ lưu một số file mẫu đã được theo dõi từ trước. |
+| `output/` | Run Gemma 4 và file duyệt. `output/archive/` lưu kết quả hai model cũ. Đây là dữ liệu local. |
+| `images/`, `docs/` | [Sơ đồ tổng thể](images/kien_truc_project.png) và [sơ đồ dịch](images/workflow_stage_3.png) dùng để tham khảo. Ghi chú và thử nghiệm trong `docs/` chỉ có trên máy local. |
+| `temp/`, `graphify-out/` | Công cụ tạm và chỉ mục phân tích cục bộ. Không cần cho luồng dịch. |
 
-- **`IM002 / Data source name not found`**: Máy chưa cài Microsoft ODBC Driver 17/18 hoặc tên driver khai báo trong chuỗi kết nối không khớp với `pyodbc.drivers()`.
-- **`08001 / Timeout expired`**: Sai tên `SQL_SERVER`, dịch vụ SQL Server chưa khởi động hoặc chưa bật giao thức TCP/IP trong SQL Server Configuration Manager.
-- **`18456 / Login failed for user`**: Sai chế độ xác thực (Windows Authentication so với SQL Server Authentication) hoặc tài khoản chưa được cấp quyền trên `ContextTranslateDB`.
-- **`SSL Provider: The certificate chain was issued by an authority that is not trusted`**: ODBC Driver 18 bật mã hóa mặc định; cần thêm `TrustServerCertificate=yes;` vào chuỗi kết nối khi chạy SQL Server cục bộ.
-- **Colab ngắt kết nối giữa chừng khi đang dịch**: Không cần chạy lại từ đầu; chỉ cần bấm chạy lại ô **Giai đoạn 3** trên Colab, code sẽ tự động đọc file `translated_chunks.json` trên Google Drive để bỏ qua các `chunk_id` đã dịch xong.
+## So lại model cũ
+
+Trong `output/archive/`, mỗi thư mục `qwen3-4b/` và `gemma-3-4b/` giữ nguyên thư mục run trong `runs/` và bản đọc trong `merge/`. Báo cáo xưng hô nằm ở `comparison/report2.md`. Tra `index.csv` để tìm đường dẫn gốc và SHA-256. Có thể trỏ `--translated` thẳng tới thư mục run đã lưu. Chương 101 thiếu định danh run nên chỉ dùng bản đọc tham khảo.
+
+Xem [nhật ký tối ưu](OPTIMIZATION.md) để biết phạm vi đã kiểm chứng, các phụ thuộc cũ và quyết định giữ file.

@@ -211,7 +211,7 @@ Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/PR
 3. **Kiểm tra phiên bản module & đường dẫn:** `stage1.py export` tự kiểm tra `check_versions()`; `pyrightconfig.json` ở gốc repo + `from steps.stepX import ...` thống nhất import sạch giữa CLI và IDE.
 
 ### B. Chức năng đã hoàn thiện vs đang chờ Stage 3
-4. **Kiểm tra ngược chiều & gợi ý rule tự động:** **Đã hoàn thành** trong [`steps\step6c_qa_pronouns.py`](step6c_qa_pronouns.py), [`src\FINE-TUNE_MODEL\pronoun_qa.py`](../../FINE-TUNE_MODEL/pronoun_qa.py) và [`suggest_pronoun_rules.py`](../suggest_pronoun_rules.py). *(Lưu ý: QA ngược chiều chấp nhận `Vi phạm > 0` nếu là lời nói với người nghe về người thứ 3 hoặc trích dẫn đặc biệt).*
+4. **Kiểm tra ngược chiều & gợi ý rule tự động:** **Đã hoàn thành** trong [`steps\step6c_qa_pronouns.py`](step6c_qa_pronouns.py), [`src\shared\pronoun_qa.py`](../../shared/pronoun_qa.py) và [`suggest_pronoun_rules.py`](../suggest_pronoun_rules.py). *(Lưu ý: QA ngược chiều chấp nhận `Vi phạm > 0` nếu là lời nói với người nghe về người thứ 3 hoặc trích dẫn đặc biệt).*
 5. **`StoryEvents` và chunk cửa sổ khó:** chưa triển khai (thuộc mở rộng sau).
 6. **`<facts>` luôn trống** (bảng `ContextFacts` chưa dùng).
 7. **Script đánh giá trên `val.jsonl`:** thuộc Stage 2 (`01_train_qwen3_qlora.ipynb` đã chấm `pronoun_violation_rate` trên `val.jsonl` nhờ `val_labeled.jsonl`) và Stage 3.5.
@@ -265,5 +265,5 @@ Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/PR
 ## 10. Bước tiếp theo
 
 1. Stage 1 cho Chương 1–10 đã hoàn tất; giữ `drive_bundle` mới nhất từ `stage1.py export`.
-2. Chuyển sang **Stage 2**: upload `drive_bundle` lên Google Drive, chạy notebook [`01_train_qwen3_qlora.ipynb`](../../FINE-TUNE_MODEL/01_train_qwen3_qlora.ipynb), theo dõi `pronoun_violation_rate` trên tập `val` (Chương 10) và lưu LoRA adapter.
+2. Chuyển sang [Stage 2](../../FINE_TUNE_MODEL/README.md) với gói drive_bundle, kiểm tra tập val và lưu LoRA adapter.
 3. Sau đó viết **Stage 3 / 3.5** bằng cách **tái dùng các hàm của bước 9–11** (`from steps.step10_unlabeled import ...`, `from steps.step11_prev_examples import ...`), đảm bảo parity với lúc train.

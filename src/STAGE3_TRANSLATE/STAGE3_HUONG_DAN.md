@@ -1,6 +1,6 @@
 # Hướng dẫn chạy Stage 3 (dịch chương mới)
 
-Tài liệu này chỉ nói về **package mới `src/STAGE3_TRANSLATE/`**. Mọi thứ trong `src/TRANSLATION_CHAPTER/` là code cũ: đừng chạy, đừng sửa.
+Model chính là **Gemma-4-E4B**. Dùng mã trong `src/STAGE3_TRANSLATE/`. Xem [danh mục lệnh](README.md) và [hướng dẫn thiết lập](../../README.md) trước khi chạy.
 
 ---
 
@@ -37,7 +37,7 @@ Quy tắc dễ nhớ: **pending là ảnh chụp ngữ cảnh tại lúc xuất.
 | Bước 4, 5 | tuỳ chọn | có |
 | Bước 6 (`s3_compare`) | có | không có bản người để so |
 
-## 3. File nào dùng, file nào bỏ
+## 3. Lệnh, thư viện và công cụ cũ
 
 **Dùng (Stage 3, trong `src/STAGE3_TRANSLATE/`):**
 
@@ -54,31 +54,32 @@ Quy tắc dễ nhớ: **pending là ảnh chụp ngữ cảnh tại lúc xuất.
 | `s3_common.py`, `s3_db.py`, `s3_checks.py`, `s3_engine.py`, `s3_model.py`, `s3_run.py`, `s3_validate.py` | thư viện dùng chung, **không chạy trực tiếp** (`s3_run`: định danh lần chạy; `s3_validate`: kiểm kết quả dùng chung cho resume / import / merge) | | |
 | `tests_s3/` (`test_s3_*.py`, `_paths.py`) | test; mọi file test phải `import _paths` ở đầu để thấy các `s3_*.py` ở thư mục cha | local | không |
 
-**Vẫn dùng, nhưng của Stage 1/2 (không sửa):** `extract_seed.py` (characters.csv, glossary.csv), `suggest_pronoun_rules.py` (chỉ cho chương đã gắn nhãn + có bản dịch), `src/shared/` (`prompt_template.py`, `para_mode.py`, `model_adapter.py`, `quality_checks.py`, `translation_qa.py`, `train_utils.py`...), `src/PREPARE_DATA_TRAIN/` (`steps/`, `align_clean.py`), `step13_ingest.py` (chỉ cho chương có bản dịch), `register_model_version.py`.
+Stage 3 dùng `src/shared/` cho prompt, QA và xây dựng dữ liệu. `model_adapter.py` và `quality_checks.py` nằm ở `src/FINE_TUNE_MODEL/set_up_kaggle/`. Nhập cặp EN–VI bằng `step13_ingest.py` ở Stage 1.
 
-**Bỏ qua:**
-- `src/TRANSLATION_CHAPTER/` (toàn bộ: notebook 01/02, `ctx.py` 1260 dòng, `infer_utils.py`, bản chép `translation_qa.py`).
+**Hướng dẫn cũ**
+- Các ví dụ dùng `src/TRANSLATION_CHAPTER/` thuộc bố cục cũ.
 - `src/FINE_TUNE_MODEL/ctx.py` (2047 dòng, các lệnh `ingest`, `export-pending`, `import-translated`, `merge` cũ): đã được thay bằng `s3_ingest`, `s3_export_pending`, `s3_import`, `s3_merge`.
 
 > **Không sửa `prompt_template.py` và `para_mode.py`** sau khi train. Stage 3 so băm hai file này với `manifest.json` của bundle train; lệch là từ chối chạy (`CompatError`), vì dịch với prompt khác lúc train sẽ tệ mà không báo lỗi.
 
 ## 4. Chuẩn bị một lần
 
-**Máy local.** Đặt biến cho gọn (PowerShell), rồi dùng đường dẫn tuyệt đối cho mọi `--out`:
+Chạy các khối PowerShell từ **gốc repo** trong cùng phiên. Thay đường dẫn dữ liệu mẫu theo máy. Các lệnh xử lý chương 101 minh họa trường hợp một chương. Từ bước xuất nhiều chương, ví dụ dùng dải 102–105 đã nhập SQL.
 
 ```powershell
-$S3  = "E:\app\translation_language_novel_context\src\STAGE3_TRANSLATE"
-$BUN = "E:\app\translation_language_novel_context\data\export\drive_bundle"
-$OUT = "E:\app\translation_language_novel_context\data\out"
-Set-Location $S3
-python -m unittest discover -s tests_s3
+$S3 = (Resolve-Path src/STAGE3_TRANSLATE).Path
+$BUN = (Resolve-Path data/export/drive_bundle).Path
+$OUT = Join-Path $PWD 'data/out'
+$Run = Join-Path $PWD 'output/ch102-105-gemma-4-e4b-ch1-90-full-v1'
+$Pending = Join-Path $OUT 'out_ch102_105'
+python run_tests.py stage3
 ```
 
 `$BUN\manifest.json` phải là manifest của **bundle đã dùng để train adapter** bạn sắp dùng.
 
-`quality_checks.py` và `model_adapter.py` (Stage 2) phải nằm trong `src/shared` (khuyến nghị) hoặc một thư mục có trong `s3_common.setup_paths`; thiếu hai file này thì test và `s3_translate` báo lỗi import.
+Giữ đúng bản `model_adapter.py` và `quality_checks.py` của [Stage 2](../FINE_TUNE_MODEL/set_up_kaggle/) khi chuyển lên GPU.
 
-**Colab / Drive.** Thư mục `STAGE3_TRANSLATE` trên Drive phải có các file `s3_*.py` bản mới nhất (nhất là `s3_translate.py`, `s3_engine.py`, `s3_checks.py`, `s3_model.py`, `s3_common.py` của bạn). Bạn đã có thư mục `set_up` chạy được với chương 91–100; mỗi lần mình gửi bản sửa thì chép đè các file `s3_*.py` tương ứng lên Drive.
+**Colab / Drive.** Sao chép thư mục `STAGE3_TRANSLATE`, các module dùng chung và module Stage 2 theo đường dẫn trong `s3_common.setup_paths`. Giữ riêng thư mục dữ liệu pending, bundle và thư mục kết quả.
 
 ## 5. Quy trình chi tiết
 
@@ -87,20 +88,20 @@ python -m unittest discover -s tests_s3
 **Tình huống A** (chương có bản dịch người): dùng lệnh Stage 1 như bạn đã làm, nhớ `--apply` ở lượt thứ hai.
 
 ```powershell
-python "$S3\..\PREPARE_DATA_TRAIN\steps\step13_ingest.py" --en E:\app\translation_language_novel_context\data\source_en\chapter_1_100_en.txt --vi E:\app\translation_language_novel_context\data\target_vi\chuong_1_100_vi.txt --chapters 91-100
-python "$S3\..\PREPARE_DATA_TRAIN\steps\step13_ingest.py" --en E:\app\translation_language_novel_context\data\source_en\chapter_1_100_en.txt --vi E:\app\translation_language_novel_context\data\target_vi\chuong_1_100_vi.txt --chapters 91-100 --apply
+python "$S3\..\PREPARE_DATA_TRAIN\steps\step13_ingest.py" --en data\source_en\chapter_1_100_en.txt --vi data\target_vi\chuong_1_100_vi.txt --chapters 91-100
+python "$S3\..\PREPARE_DATA_TRAIN\steps\step13_ingest.py" --en data\source_en\chapter_1_100_en.txt --vi data\target_vi\chuong_1_100_vi.txt --chapters 91-100 --apply
 ```
 
 **Tình huống B** (chương mới, chỉ có tiếng Anh): lưu chương vào một file txt (các đoạn cách nhau dòng trống).
 
 ```powershell
 # file có dòng "Chapter 101: Tên chương" ở đầu:
-python $S3\s3_ingest.py --en E:\app\translation_language_novel_context\data\source_en\chapter_101_105_en.txt --chapters 101 --csv E:\app\translation_language_novel_context\data\analysis_en_chapter\ingest_101_dropped.csv
+python $S3\s3_ingest.py --en data\source_en\chapter_101_105_en.txt --chapters 101 --csv data\analysis_en_chapter\ingest_101_dropped.csv
 # file không có dòng tiêu đề:
-python $S3\s3_ingest.py --en E:\app\translation_language_novel_context\data\source_en\chapter_101_105_en.txt --as-chapter 101 --csv E:\app\translation_language_novel_context\data\analysis_en_chapter\ingest_101_dropped.csv
+python $S3\s3_ingest.py --en data\source_en\chapter_101_105_en.txt --as-chapter 101 --csv data\analysis_en_chapter\ingest_101_dropped.csv
 ```
 
-- Dòng `Chapter 101: Tên chương` được ghi vào `Chapters.Title` (thay chỗ giữ chỗ `Chapter 101` của Stage 1, không đè tiêu đề thật). Chương đã nhập từ trước mà DB chưa có tiêu đề: `python $S3\s3_ingest.py --en E:\app\translation_language_novel_context\data\source_en\chapter_101_105_en.txt --chapters 101 --titles-only` (chạy thử), thêm `--apply` để lưu; lệnh này chỉ sửa `Title`, không đụng tới các đoạn.
+- Dòng `Chapter 101: Tên chương` được ghi vào `Chapters.Title` (thay chỗ giữ chỗ `Chapter 101` của Stage 1, không đè tiêu đề thật). Chương đã nhập từ trước mà DB chưa có tiêu đề: `python $S3\s3_ingest.py --en data\source_en\chapter_101_105_en.txt --chapters 101 --titles-only` (chạy thử), thêm `--apply` để lưu; lệnh này chỉ sửa `Title`, không đụng tới các đoạn.
 - Lượt đầu là **chạy thử**: làm hết rồi hủy, DB không đổi. Đọc bảng tóm tắt và file csv các đoạn bị bỏ (chữ "Text" thừa, ghi chú cuối chương). Ổn thì chạy lại **thêm `--apply`**.
 - Chương đã có đoạn trong DB bị bỏ qua. Nhập lại chương chưa gắn nhãn: thêm `--replace-unlabeled`.
 
@@ -109,7 +110,7 @@ python $S3\s3_ingest.py --en E:\app\translation_language_novel_context\data\sour
 **1a. Báo cáo** (cho biết còn thiếu gì):
 
 ```powershell
-python $S3\s3_report.py --chapter 101 --out E:\app\translation_language_novel_context\data\report\report_101      # hoặc 91-100
+python $S3\s3_report.py --chapter 101 --out data\report\report_101      # hoặc 91-100
 ```
 
 Đọc `report_*.md`: nhân vật / thuật ngữ mới, nhân vật thiếu rule làm người nói, cặp hay đứng chung chunk mà chưa có rule, thuật ngữ glossary xuất hiện (soát mục mâu thuẫn, vd "Yeah → Nn"), nguồn bẩn.
@@ -117,7 +118,7 @@ python $S3\s3_report.py --chapter 101 --out E:\app\translation_language_novel_co
 **1b. `characters.csv` và `glossary.csv`:** dùng `extract_seed.py` như bạn đang làm, duyệt rồi nạp. **Làm bước này TRƯỚC 1c**, vì rule xưng hô chỉ đề xuất cho nhân vật đã có trong `characters.csv`.
 
 ```powershell
-python E:\app\translation_language_novel_context\src\PREPARE_DATA_TRAIN\extract_seed.py --en E:\app\translation_language_novel_context\data\source_en\chapter_101_105_en.txt --with-glossary --seed-dir E:\app\translation_language_novel_context\data\transfer_and_annotation\seed
+python src\PREPARE_DATA_TRAIN\extract_seed.py --en data\source_en\chapter_101_105_en.txt --with-glossary --seed-dir data\transfer_and_annotation\seed
 ```
 
 Một "người" mang hai vai (vd "Sensei của thế giới khác", "the man") không được tự nhận ra: thêm tay thành một nhân vật riêng, đặt `aliases` là `the man | Other Sensei` (chữ cái đầu không phân biệt hoa thường, nên "The man" ở đầu câu cũng khớp).
@@ -126,11 +127,11 @@ Một "người" mang hai vai (vd "Sensei của thế giới khác", "the man") 
 
 ```powershell
 # xem trước (gọi Gemini, chưa sửa CSV):
-python $S3\s3_suggest_rules.py --en E:\app\translation_language_novel_context\data\source_en\chapter_101_105_en.txt --chapters 101 --seed-dir E:\app\translation_language_novel_context\data\transfer_and_annotation\seed --style-guide E:\app\translation_language_novel_context\data\transfer_and_annotation\seed\style_guide.txt --out E:\app\translation_language_novel_context\data\analysis_en_chapter\rules
+python $S3\s3_suggest_rules.py --en data\source_en\chapter_101_105_en.txt --chapters 101 --seed-dir data\transfer_and_annotation\seed --style-guide data\transfer_and_annotation\seed\style_guide.txt --out data\analysis_en_chapter\rules
 # hài lòng thì nối vào CSV:
-python $S3\s3_suggest_rules.py --en E:\app\translation_language_novel_context\data\source_en\chapter_101_105_en.txt --chapters 101 --seed-dir E:\app\translation_language_novel_context\data\transfer_and_annotation\seed --style-guide E:\app\translation_language_novel_context\data\transfer_and_annotation\seed\style_guide.txt --out E:\app\translation_language_novel_context\data\analysis_en_chapter\rules --apply
+python $S3\s3_suggest_rules.py --en data\source_en\chapter_101_105_en.txt --chapters 101 --seed-dir data\transfer_and_annotation\seed --style-guide data\transfer_and_annotation\seed\style_guide.txt --out data\analysis_en_chapter\rules --apply
 # không gọi API, chỉ gợi ý theo mẫu Sensei <-> học sinh:
-python $S3\s3_suggest_rules.py --en E:\app\translation_language_novel_context\data\source_en\chapter_101_105_en.txt --chapters 101 --seed-dir E:\app\translation_language_novel_context\data\transfer_and_annotation\seed --style-guide E:\app\translation_language_novel_context\data\transfer_and_annotation\seed\style_guide.txt --out E:\app\translation_language_novel_context\data\analysis_en_chapter\rules --offline --students "Himari,Juri"
+python $S3\s3_suggest_rules.py --en data\source_en\chapter_101_105_en.txt --chapters 101 --seed-dir data\transfer_and_annotation\seed --style-guide data\transfer_and_annotation\seed\style_guide.txt --out data\analysis_en_chapter\rules --offline --students "Himari,Juri"
 ```
 
 - Cặp được chọn: hai nhân vật đứng **gần nhau (cách ≤ 2 đoạn)** trong ít nhất 2 cửa sổ 14 đoạn mà chưa có rule nào (mỗi chiều speaker → listener xét riêng; rule chưa duyệt vẫn tính là "đã có").
@@ -151,14 +152,14 @@ python $S3\s3_suggest_rules.py --en E:\app\translation_language_novel_context\da
 ### Bước 2. Xuất gói chờ dịch
 
 ```powershell
-python $S3\s3_export_pending.py --chapter 101 --bundle-manifest $BUN\manifest.json --adapter-results E:\kaggle_model\save\adapter_gemma-3-4b_ch51_90\results.json --out $OUT\prepare
+python $S3\s3_export_pending.py --chapter 101 --bundle-manifest $BUN\manifest.json --out $OUT\out_ch101
 
-python $S3\s3_export_pending.py --chapter 102-105 --bundle-manifest $BUN\manifest.json --out $OUT\out_ch102_105     # nhiều chương
+python $S3\s3_export_pending.py --chapter 102-105 --bundle-manifest $BUN\manifest.json --out $Pending
 ```
 
 Mỗi chương ra `pending_chunks_chN.jsonl` và `manifest_pending_chN.json` (manifest có `title_en`, lấy từ `Chapters.Title`). Nếu DB đã có tiêu đề EN thì có thêm **`pending_titles_chN.jsonl`** (một dòng) để model dịch tiêu đề cùng lượt; nếu chưa có, lệnh báo `KHÔNG xuất (chưa có tiêu đề EN trong DB...)`. Thêm `--no-title` nếu không muốn dịch tiêu đề. Dòng `CẢNH BÁO` in ra (khối `<pronouns>` rỗng, prompt gần trần độ dài...) cần đọc. Bản đầu **không dùng `<prev>`**; thêm `--no-examples` nếu muốn thử bỏ `<examples>`.
 
-Chép cả thư mục `prepare` lên Drive.
+Chép cả thư mục pending đã chọn vào `prepare/` trên Drive, gồm JSONL và manifest.
 
 #### Cấu hình RAG khuyến nghị: R2 (thu hẹp nhân vật và rule theo chunk)
 
@@ -171,7 +172,7 @@ Cần có hai file mới nhất trong thư mục `$S3`: `s3_rag.py` (mới) và 
 '{"context": {"scope": "chunk"}}' | Set-Content -Encoding utf8 $OUT\rag_policy_r2.json
 
 # 2) Xuất pending có áp chính sách (thêm --rag-policy vào lệnh bước 2 như bình thường)
-python $S3\s3_export_pending.py --chapter 104 --bundle-manifest $BUN\manifest.json --adapter-results E:\kaggle_model\save\gemma-4-e4b\results.json --rag-policy $OUT\rag_policy_r2.json --out $OUT\out_ch_104_r2 
+python $S3\s3_export_pending.py --chapter 104 --bundle-manifest $BUN\manifest.json --rag-policy $OUT\rag_policy_r2.json --out $OUT\out_ch_104_r2
 ```
 
 Kiểm tra sau khi xuất:
@@ -186,9 +187,9 @@ Không truyền `--rag-policy` thì kết quả y hệt trước đây. Các kho
 
 ### Bước 3. Dịch (Colab, GPU)
 
-Ví dụ dùng adapter Gemma trên Hugging Face. Sau khi chọn GPU, cài môi trường dịch và mount Drive, thêm token Hugging Face có quyền đọc repo vào **Secrets** của Colab với tên `HF_TOKEN` và bật quyền truy cập cho notebook. [Repo adapter Gemma 3](https://huggingface.co/vchiendev/novel-adapters/tree/main/gemma-3-4b/ch1-90-full-v1)
+Ví dụ Colab dùng adapter Gemma-4-E4B từ Hugging Face. Sau khi chọn GPU, cài môi trường và mount Drive, đặt token có quyền đọc repo trong Secrets với tên `HF_TOKEN`.
 
-Để thử **Gemma 4 E4B**, train adapter từ base theo mục 12.1 của [notebook Stage 2](../FINE_TUNE_MODEL/fine-tune-gemma3-and-qwen3.ipynb). Trên Colab, cần bản Unsloth hỗ trợ Gemma 4 và file `model_adapter.py` mới trong thư mục code mà Colab import, thường là `set_up/file_py` trên Drive. Sau khi adapter và `results.json` đã lên Hub, đổi `model` bên dưới thành `"gemma-4-e4b"`. [Notebook Gemma 4 E4B của Unsloth](https://github.com/unslothai/notebooks/blob/main/kaggle/Gemma4_%28E4B%29-Text.ipynb)
+Xem [hướng dẫn Stage 2](../FINE_TUNE_MODEL/README.md) nếu cần huấn luyện. Kiểm tra đúng phiên bản adapter trong `subdir` cùng `results.json` và manifest. Đổi `out_dir` nếu chạy thử với cấu hình khác.
 
 ```python
 from collections import deque
@@ -199,7 +200,7 @@ import sys
 from google.colab import userdata
 from huggingface_hub import snapshot_download
 
-model = "gemma-3-4b"
+model = "gemma-4-e4b"
 root = Path("/content/drive/MyDrive/Colab_Notebooks/AI_translation")
 pending_dir = root / "prepare/out_ch102_105"
 out_dir = root / f"runs/ch102-105-{model}-ch1-90-full-v1"
@@ -257,7 +258,7 @@ if code:
 - Mỗi lần chạy nên có thư mục riêng (`lan_01`, `voi_rule`...) để so sánh và không ghi đè.
 - Tốc độ tham khảo (Gemma 3 4B, T4): khoảng 20 giây mỗi chunk, 3–5 phút mỗi chương.
 
-Chép thư mục kết quả về `$OUT\runs\lan_01`. `--sync-dir` đồng bộ `run_manifest.json` trước các JSONL chunk và tiêu đề. Giữ đúng gói pending đã dùng để dịch.
+Chép thư mục kết quả về `$Run`. `--sync-dir` đồng bộ `run_manifest.json` trước các JSONL chunk và tiêu đề. Giữ đúng gói pending đã dùng để dịch.
 
 Nếu báo `checkpoint nguồn cũ hơn hoặc có lịch sử khác`, giữ cả hai bản. Khôi phục checkpoint trên Drive vào thư mục cục bộ mới rồi chạy lại cùng cấu hình. Đồng bộ chỉ ghi khi nguồn giữ nguyên các dòng đã có trên Drive và nối tiếp từ đó.
 
@@ -276,9 +277,9 @@ Nếu phiên bị tắt cưỡng bức khi đồng bộ và thư mục đích c�
 ### Bước 4. Ghép file đọc
 
 ```powershell
-python $S3\s3_merge.py --translated E:\app\translation_language_novel_context\output\ch102-105-gemma-3-4b-ch1-90-full-v1 --pending E:\app\translation_language_novel_context\data\out\out_ch102_105 --out E:\app\translation_language_novel_context\data\merge\chuong_101
+python $S3\s3_merge.py --translated $Run --pending $Pending --out data/merge/check_gemma4
 
-python $S3\s3_merge.py --translated E:\app\translation_language_novel_context\output\ch102-105-gemma-3-4b-ch1-90-full-v1 --pending E:\app\translation_language_novel_context\data\out\out_ch102_105 --out E:\app\translation_language_novel_context\data\merge\chuong_101 --title-vi "101=Thi Hành Án Tử Hình"
+# Có thể thêm --title-vi "102=Tiêu đề đã duyệt" nếu cần.
 ```
 
 Merge chính thức chỉ xuất chương trong `--pending`. Lệnh chọn theo cả `run_id` và fingerprint trước khi lấy dòng cuối của từng chunk hoặc tiêu đề. Khi cần chọn giữa nhiều run, dùng `--run <id>` và `--run-fingerprint <fp>` nếu ID trùng. Nếu thiếu `run_manifest.json`, merge chính thức cần cả hai cờ. Nếu hai file của cùng run có bản ghi cuối khác nhau, chỉ truyền một nguồn kết quả, chẳng hạn bản Drive hoặc bản local.
@@ -298,8 +299,9 @@ Cho mỗi chương: `chuong_N_vi.txt` (bản đọc), `chuong_N_vi_refs.txt` (m�
 ### Bước 5. Nhập vào DB
 
 ```powershell
-python $S3\s3_import.py --pending E:\app\translation_language_novel_context\data\out\out_ch104_105_r2 --translated E:\app\translation_language_novel_context\output\ch104-105_r2-gemma-4-e4b-ch1-90-full-v1 --model-version-id 3            # chạy thử
-python $S3\s3_import.py --pending E:\app\translation_language_novel_context\data\out\out_ch104_105_r2 --translated E:\app\translation_language_novel_context\output\ch104-105_r2-gemma-4-e4b-ch1-90-full-v1 --model-version-id 3 --apply    # lưu thật
+$ModelVersionId = Read-Host 'ModelVersionId của đúng adapter trong dbo.ModelVersions'
+python $S3\s3_import.py --pending $Pending --translated $Run --model-version-id $ModelVersionId
+# Sau khi kiểm tra kế hoạch, chạy lại lệnh trên với --apply để lưu.
 ```
 
 - Lượt chạy mặc định lập kế hoạch. Thêm `--apply` để lưu vào DB.
@@ -313,12 +315,10 @@ python $S3\s3_import.py --pending E:\app\translation_language_novel_context\data
 ### Bước 6. So với bản dịch người (chỉ tình huống A)
 
 ```powershell
-ython $S3\s3_compare.py --chapter 102-105 `                                                                                           
->>   --runs c=E:\app\translation_language_novel_context\output\ch102-105-gemma-4-e4b-ch1-90-full-v1 `  
->>   --out E:\app\translation_language_novel_context\data\compare\compare_102_105
+python $S3\s3_compare.py --chapter 102-105 --runs "gemma4=$Run" --out data/compare/check_gemma4
 ```
 
-Lần `--runs` đầu là mốc. Kết quả: `compare_91-100.md` (chrF, tên riêng, xưng hô, thuật ngữ, theo chương), csv từng đoạn (tệ nhất lên đầu) và csv đoạn tốt lên / tệ đi giữa hai lần chạy. chrF chỉ có ý nghĩa khi **so giữa các lần chạy**, vì bản người chỉ là một cách dịch.
+Lần `--runs` đầu là mốc. Lặp lại cờ này để so các run trên cùng chương có bản người. Kết quả gồm báo cáo Markdown và CSV theo đoạn. Chỉ so điểm chrF khi cùng tập đối chiếu.
 
 ## 6. Khi sửa gì thì chạy lại bước nào
 
@@ -352,18 +352,8 @@ Lần `--runs` đầu là mốc. Kết quả: `compare_91-100.md` (chrF, tên ri
 | `PolicyError: khoá policy lạ ...` hoặc `context.scope phải thuộc ...` | gõ sai tên khoá trong file `--rag-policy`; dùng đúng `{"context": {"scope": "chunk"}}` |
 | `ModuleNotFoundError: s3_rag` khi xuất pending | chưa chép `s3_rag.py` vào cùng thư mục với `s3_export_pending.py` |
 
-## 8. Đã kiểm chứng đến đâu
+## 8. Phạm vi đã kiểm tra
 
-- **Đã chạy với dữ liệu thật của bạn:** `s3_export_pending`, `s3_translate` (Gemma 3 4B, T4), `s3_report`.
-- **Mới test bằng dữ liệu giả hoặc file chương 91 (chưa chạy trên DB thật):** `s3_ingest`, `s3_import`, `s3_compare`, `s3_merge`. Luôn chạy thử (không `--apply`) trước.
-- **Mới test bằng Gemini giả và văn bản chương 91 (chưa gọi API thật):** `s3_suggest_rules.py` (đã thấy nó tìm ra cặp Black Suit ↔ Sensei và Anubis ↔ Black Suit trên văn bản thật). Luôn xem trước (không `--apply`) và đọc `rules_suggest_*.md`.
-- Luồng chọn run, validator và đồng bộ manifest được kiểm tra bằng dữ liệu giả. Lần đầu chạy `s3_translate.py`, băm adapter được tính một lần và `run_manifest.json` được tạo.
-- **RAG policy (`s3_rag.py`, `--rag-policy`):** test bằng dữ liệu giả (kể cả BOM); `context.scope: chunk` (R2) chưa chạy `s3_export_pending.py` trên DB thật. Thử nghiệm GPU trước đó dùng R2 tạo bằng cell (lọc sau khi cắt 32 dòng), nên kết quả bản chính thức có thể khác chút: so lại trên một chương chưa dùng để chọn cấu hình.
-- **Chưa thử trên GPU:** đường chạy Qwen3 (cấm token chữ Hán), chặn lặp `LoopStop`, model dự phòng.
-- **Chưa có:** Stage 4 (bảng sửa lỗi theo `[N-đoạn]`, ghi `TranslationCorrections`), huấn luyện lại.
-- Các ngưỡng cờ trong `CheckConfig` là đề xuất, cần hiệu chỉnh thêm.
-
-## 9. Công việc tiếp theo
-
-- S3-05 kiểm chứng đầy đủ trên GPU và Drive.
-- Xem trước nhiều run bằng `--all-runs` được để sang đợt sau.
+- Đã ghép lại run Gemma 4 chương 102–105 và R2 chương 104–105 từ pending tương ứng. Đối chiếu run_id và fingerprint với manifest. R2 dùng `data/out/out_ch104_105_r2` và `output/ch104-105_r2-gemma-4-e4b-ch1-90-full-v1`.
+- [Test offline](../../tests/README.md) kiểm tra mã bằng dữ liệu thử. Việc chạy GPU, gọi Gemini và ghi SQL cần được kiểm tra riêng trên môi trường tương ứng.
+- Khi đã nhập đúng run, chuyển sang [Stage 4](../REVIEW_TRANSLATION/STAGE4_EXCEL_QUICKSTART.md). Xem [nhật ký](../../OPTIMIZATION.md) để biết dữ liệu lưu trữ.

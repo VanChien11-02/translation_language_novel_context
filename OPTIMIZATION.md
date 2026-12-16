@@ -1,6 +1,6 @@
 # Kế hoạch và nhật ký tối ưu ContextTranslate
 
-Mốc trước tối ưu là [5117dee](https://github.com/VanChien11-02/translation_language_novel_context/commit/5117deea5f2e7ac5f671f47a16fc9c9c2ad8a2a7) trên `main`. Ngày 16/12/2026 mới hoàn thành khảo sát. Chưa đổi mã chạy, cấu trúc thư mục hay schema.
+Mốc trước tối ưu là [5117dee](https://github.com/VanChien11-02/translation_language_novel_context/commit/5117deea5f2e7ac5f671f47a16fc9c9c2ad8a2a7) trên `main`. Ngày 16/12/2026 đã triển khai Stage 0. Các kết quả ở phần khảo sát mô tả mốc trước thay đổi. Xem nhật ký bên dưới để biết kết quả mới.
 
 ## Bắt đầu từ việc cần làm
 
@@ -18,11 +18,11 @@ Máy local chạy `s3_ingest` → `s3_report` → bổ sung quy tắc nếu cầ
 ### Điểm giao Stage 3 và 4
 Để duyệt bằng Excel, nhập đúng run vào SQL, mở chương bằng `stage4.py open`, tạo bảng bằng `s3_review_sheet.py` ở Stage 3 rồi xem trước bằng `s3_review_sync.py` ở Stage 4. Chỉ lưu sau khi đối chiếu thay đổi. Duyệt chương và huấn luyện lại là hai quyết định riêng.
 
-## Thứ tự đề xuất
+## Thứ tự triển khai
 
 | Đợt | Phạm vi và lý do | Điều kiện hoàn thành |
 | --- | --- | --- |
-| 0 · Hướng dẫn và test | Sửa [README gốc](README.md) và [hướng dẫn SQL](sql/README.md). Cả 8 tên file trong mục Local Repo đều thiếu ở mốc gốc. Hướng dẫn SQL còn trỏ đến `src/PREPARE_DATA_TRAIN/ctx.py`. Phân biệt test offline, test cần dữ liệu và test SQL. | Các đường dẫn chính tồn tại. Từ thư mục gốc chạy được một lệnh kiểm tra offline, báo rõ phần cần cấu hình. Xử lý riêng lỗi khóa Excel và import cũ trước khi di chuyển file. |
+| 0 · Hướng dẫn và test (đã triển khai) | Sửa [README gốc](README.md) và [hướng dẫn SQL](sql/README.md). Cả 8 tên file trong mục Local Repo đều thiếu ở mốc gốc. Hướng dẫn SQL còn trỏ đến `src/PREPARE_DATA_TRAIN/ctx.py`. Phân biệt test offline, test cần dữ liệu và test SQL. | Các đường dẫn chính tồn tại. Từ thư mục gốc chạy được một lệnh kiểm tra offline, báo rõ phần cần cấu hình. Xử lý riêng lỗi khóa Excel và import cũ trước khi di chuyển file. |
 | 1 · Chuẩn bị | Tách rõ hướng dẫn cho dữ liệu có nhãn và chưa gán nhãn. Giữ `stage1.py` làm điểm vào cho prepare/export. Chuẩn hóa import trong `steps/`. | Cùng dữ liệu mẫu cho cùng số đoạn, phân chia train/val và nội dung gói xuất. Test chạy được mà không phải tự thêm `steps` vào đường dẫn. |
 | 2 · Huấn luyện | Phân định notebook, công cụ đánh giá và mã dùng chung. Lập bảng lệnh cũ của [ctx.py](src/FINE_TUNE_MODEL/ctx.py) với lệnh thay thế và nơi còn gọi. | Chạy lại test adapter với cùng bundle. Kiểm tra gói Kaggle độc lập và hash template trước khi bỏ bản sao. |
 | 3 · Dịch | Tách phần hướng dẫn vận hành local, GPU và xử lý kết quả. Rà các đường dẫn Stage 1 và 2 được thêm trong [s3_common.py](src/STAGE3_TRANSLATE/s3_common.py). | Phát lại một chương mẫu cho cùng thứ tự đoạn, hash ngữ cảnh, định danh run và kết quả merge. Kiểm tra resume và import lặp. |
@@ -57,3 +57,58 @@ Mỗi đợt chỉ thay một nhóm hành vi hoặc đường dẫn. Ghi nhật 
 
 | Ngày và stage | Mục đích, file và lệnh bị ảnh hưởng | Kiểm tra trước và sau | Phần chưa kiểm chứng | Cách hoàn tác |
 | --- | --- | --- | --- | --- |
+
+### 2026-12-16 · Stage 0.1 — Lưu kết quả đối chiếu model
+
+- Chọn Gemma-4-E4B theo đánh giá của người dùng trên tập val và chương mới. Giữ nguyên hai run Gemma 4, pending, bundle và mã hỗ trợ cả ba preset.
+- Chuyển 68 file cục bộ vào `output/archive/` theo model, gồm 36 file kết quả, 31 file ghép và `data/report2.md` trong nhóm comparison. Đối chiếu SHA-256 trước và sau. Chương 101 có 11 chunk Gemma 3 và 141 đoạn khớp bản ghép nhưng thiếu định danh run. Giữ `data/report.md` tại chỗ vì chỉ ghi tên họ model.
+- `output/archive/index.csv` lưu đường dẫn cũ, đường dẫn tương đối trong kho và SHA-256. Để hoàn tác, đối chiếu hash rồi chuyển về cột Original khi đích trống. Git không lưu các file này.
+
+### 2026-12-16 · Stage 0.2 — Khóa Excel trên Windows
+
+- Tái hiện WinError 32 ở `test_sync_chapter_end_to_end`. Thêm test đổi tên workbook ngay sau khi từ chối sheet thiếu cột để kiểm tra cả nhánh lỗi.
+
+- Trong `s3_review_sync.read_excel`, đóng cả file và workbook khi đọc xong hoặc khi kiểm tra tiêu đề thất bại. Giữ nguyên cách xử lý từng dòng. Hoàn tác riêng thay đổi ở `s3_review_sync.py` và `test_s3_review_sync.py` nếu cần.
+
+- Sau sửa, cả 10 test trong test_s3_review_sync.py đạt trên Windows, kể cả đổi tên file sau lỗi.
+
+### 2026-12-16 · Stage 0.3 — Một lệnh kiểm thử
+
+- Thêm run_tests.py và khai báo openpyxl trong requirements.txt. Tách từng nhóm trong tiến trình riêng, thêm steps cho Stage 1. Test tiện ích dùng src.database.utils. Giữ lại ba test của translate.py và báo bỏ qua rõ ràng khi module cũ vắng mặt.
+- Khi chạy offline, test adapter thiếu dữ liệu và lớp test SQL Stage 4 báo bỏ qua. Khi yêu cầu bundle, sql3 hoặc sql4, thiếu cấu hình sẽ trả mã lỗi. Giữ nguyên kiểm tra tên database của bộ test SQL. Để hoàn tác, khôi phục các file test, requirements và lệnh chạy theo mốc trước đợt 0.3.
+
+- Lần chạy offline đầu đã qua 6 nhóm, kể cả khi môi trường cha đặt biến SQL và bundle giả. Bật bộ đệm unittest để ẩn các thông báo lỗi dự kiến trong test âm tính và vẫn hiện đầu ra khi thất bại.
+
+- Chạy thử trên bản sao không có .env, bundle hay output cho thấy test so template v1 thay đổi theo .env và có cảnh báo chuỗi đường dẫn. Chỉ nhận PT_V1 khi được đặt trong phiên chạy lệnh, sửa chuỗi mô tả trong s3_attach_gold.py để giữ nguyên dấu gạch chéo. Đã kiểm tra 90 test với bundle và mã lỗi 2 khi thiếu bundle hoặc cấu hình SQL.
+
+### 2026-12-16 · Stage 0.4 — README và cách vận hành
+
+- Viết lại README gốc theo công việc, thêm sơ đồ, ví dụ ghép, chỉ mục dữ liệu và tests/README.md. Bản sao không có dữ liệu riêng chạy qua 6 nhóm. Hai run Gemma 4 và hai run lưu trữ ghép lại được 14 bản chương trong thư mục tạm, khớp run_id và fingerprint, không bỏ chương. Chưa chạy SQL hoặc GPU. Có thể khôi phục riêng các tài liệu từ mốc trước Stage 0.
+
+### 2026-12-16 · Stage 0.5 — SQL và Stage 1–2
+
+- Sửa hướng dẫn kết nối CTX_CONN, chỉ ra sai khác tên DB trong query.sql, thêm hướng dẫn Gemma-4-E4B theo cell thử 8 bước. Chuẩn hóa liên kết trong tài liệu Stage 1 và bổ sung cách nhập EN–VI khi thiếu tài liệu local. Không sửa SQL, notebook, tokenizer hay bundle. Muốn hoàn tác chỉ cần khôi phục tài liệu của đợt này.
+
+### 2026-12-16 · Stage 0.6 — Luồng dịch và duyệt
+
+- Đồng bộ README và hướng dẫn Stage 3 với Gemma-4-E4B. Dùng chung pending và run cho ghép, nhập và so sánh. Bỏ ví dụ gán sẵn ID model, sửa lệnh compare và chỉ tới thư mục lưu trữ khi cần đọc chương 101. Đánh dấu quy trình pilot cũ và giữ hướng dẫn TXT, Excel. Có thể khôi phục riêng nhóm Markdown Stage 3–4 mà không thay kết quả dịch.
+
+### 2026-12-16 · Stage 0.7 — Kiểm tra hướng dẫn trên bản checkout mới
+
+- Dùng biến đường dẫn repo trong PowerShell Stage 1. Ví dụ cấu hình JSON vẫn minh họa đường dẫn tuyệt đối cần thay theo máy. Sửa phần so sánh và ví dụ xuất R2 để không cần thư mục adapter riêng trên ổ E. Giữ nguyên logic chọn model, tham số train và dữ liệu val.
+- Graphify đã cập nhật graph.json với run_tests.py và hàm đọc Excel mới. Không có bộ phân tích SQL trong môi trường Graphify. Kiểm tra SQL từ các script trong repo.
+
+### 2026-12-16 · Stage 0.8 — Kết quả nghiệm thu
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| Phạm vi repo | 157 file trong bản sao kiểm tra, gồm 119 file Python đọc được bằng AST. Đã kiểm tra 86 liên kết Markdown nội bộ và đối chiếu các cờ CLI trong hướng dẫn chính với mã nguồn. |
+| `python run_tests.py` | 6/6 nhóm đạt trên Windows và bản sao chỉ chứa các file Git theo dõi cùng file mới của Stage 0. Bản sao dùng cùng Python 3.13.5 trong .venv, không có .env, output hoặc bundle riêng. |
+| Bỏ qua khi chạy offline | 3 test translate.py cũ, 3 test đối chiếu PT_V1, 24 test cần val, 4 test SQL Stage 3 và lớp ReviewStoreTest của Stage 4. |
+| `python run_tests.py bundle` | 90/90 test Stage 2 đạt với drive_bundle tại máy. Đây là lượt chạy lại Stage 2, không cộng dồn vào số test offline. |
+| `python src/shared/sync_shared.py check` | Các bản sao khớp bản chuẩn. |
+| Dữ liệu | SHA-256 của 68/68 file lưu trữ trùng với trước khi chuyển. Hai run đang hoạt động đều dùng preset gemma-4-e4b. Không xóa file project. |
+| Graphify | graph.json chứa 3.048 node. Windows chặn thay thế graph.html cũ, nên đã xuất graphify-out/graph-stage0.html và xác nhận có run_tests.py trong đó. |
+| Chưa kiểm tra | SQL Server thật, API, Drive, GPU, cài mới môi trường từ đầu và chất lượng bản dịch. Không thay đổi cơ chế train hay dữ liệu trong DB. |
+
+**Phạm vi giữ lại sau khảo sát** · Giữ các test và script tương thích cũ, 4 file data và 2 file input còn được Git theo dõi, cấu hình IDE, bộ dữ liệu, notebook thí nghiệm, tài liệu cục bộ và script tạm. Chưa có đủ căn cứ để xóa. Stage 1 sẽ cần tách đường dẫn máy trong stage1_config.json và xem lại phép đo token với tokenizer của Gemma 4 trước khi tái xuất dữ liệu.

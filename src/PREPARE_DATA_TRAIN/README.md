@@ -1,5 +1,7 @@
 # Stage 1 – Chuẩn bị dữ liệu train: hướng dẫn thêm chương mới
 
+> [Quy trình thực hành](STAGE1_RUNBOOK.md) · [Huấn luyện Gemma-4-E4B](../FINE_TUNE_MODEL/README.md). Cấu hình tokenizer Qwen trong bộ dữ liệu cũ phục vụ đo độ dài. Không dùng số token đó làm giới hạn chính xác cho Gemma 4.
+
 Tài liệu này dành cho lúc bạn có thêm chương (cả bản gốc EN và bản dịch VI) và muốn đưa chúng vào dữ liệu train. Sổ tay chạy nhanh từng bước (9 bước thực hành) nằm ở `STAGE1_RUNBOOK.md`; mô tả chi tiết thiết kế 12 bước lõi nằm ở `steps\stage1_12_buoc.md`; hướng dẫn chi tiết luồng AI (`extract_seed.py`, `auto_label.py`, `suggest_pronoun_rules.py`, `steps\step6c_qa_pronouns.py`, cách test và A/B test Stage 2) nằm ở `AI_SEED_AND_LABEL_GUIDE.md`. File này tổng hợp cấu trúc & quy ước dữ liệu Stage 1.
 
 ---
@@ -396,7 +398,7 @@ Kết quả được ghi vào `out_dir`: `train.jsonl`, `val.jsonl` (không nhã
 ## 9. Sau khi xuất
 
 1. Upload thư mục `drive_bundle` lên Google Drive.
-2. Chạy notebook train (`src\FINE-TUNE_MODEL\01_train_qwen3_qlora.ipynb`, Stage 2). Notebook tự kiểm tra mã băm trong `manifest.json`, dùng `max_seq_length` theo số token đo được, và chấm `pronoun_violation_rate` trên `val.jsonl` nhờ đối chiếu nhãn từ `val_labeled.jsonl`.
+2. Xem [Stage 2](../FINE_TUNE_MODEL/README.md) để chạy Gemma-4-E4B trên GPU và lưu adapter cùng kết quả val.
 3. Nên làm thí nghiệm nhỏ so sánh `--styles both` vs `--styles unlabeled` trên Ch.1–2 trước khi quyết định có gán nhãn chi tiết toàn bộ Ch.3–10 hay không (xem hướng dẫn trong `AI_SEED_AND_LABEL_GUIDE.md`).
 
 ---

@@ -107,11 +107,11 @@ Có 2 chế độ chạy ngay (không cần API, không đụng DB):
    *(Hoặc truyền `--en ... --vi ...` thay cho `--xlsx`.)*
 
 ### 3.3. Nâng cấp Tầng 1 trong `align_clean.py` & `description` trong `characters.csv`
-- Trong [`guess_labels`](file:///E:/app/translation_language_novel_context/src/PREPARE_DATA_TRAIN/align_clean.py):
+- Trong [`guess_labels`](align_clean.py):
   - **Xóa lịch sử `hist.clear()` khi gặp `scene_break = Y`** (chặn tràn nhân vật qua cảnh mới, như `Ako` tràn sang cảnh `Saori` ở `4:17–23`).
   - **Sửa bẫy `vocative` ngôi 3 cho `Sensei`:** bỏ gán nhầm `listener = Sensei` với các câu hỏi/kể ngôi 3 (`"Where is Sensei?"`, `"Sensei's..."`).
   - **Không suy ngược `state` từ bản dịch VI** và không dùng luật cứng kiểu `"thầy -> Sensei"` (đo thực nghiệm trên Ch.1–2 cho thấy luật cứng đó làm tụt độ chính xác vì học sinh cũng mở câu bằng `"Thầy cần..."`). Đo lại trên `164` đoạn `speech+thought` của Ch.1–2 sau chỉnh sửa cuối: xoá lịch sử khi qua `scene_break` giảm số lần đoán sai (khác rỗng) từ `51` xuống `40` cho `speaker` và từ `66` xuống `36` cho `listener` (đoán đúng `77` speaker, `80` listener; phần còn lại để trống thay vì đoán bừa).
-- Trong [`characters.csv`](file:///E:/app/translation_language_novel_context/data/transfer_and_annotation/seed/characters.csv): đã điền cột `description` (1–2 câu ngoại hình, vai trò, dấu hiệu nhận diện) cho cả 18 nhân vật/nhóm. Cột này **không** đưa vào prompt train ở `step9_context.py`, chỉ dùng hỗ trợ LLM gán nhãn ở Bước 4.
+- Trong `data/transfer_and_annotation/seed/characters.csv`: đã điền cột `description` (1–2 câu ngoại hình, vai trò, dấu hiệu nhận diện) cho cả 18 nhân vật/nhóm. Cột này **không** đưa vào prompt train ở `step9_context.py`, chỉ dùng hỗ trợ LLM gán nhãn ở Bước 4.
 
 ---
 
@@ -215,12 +215,12 @@ cd src\PREPARE_DATA_TRAIN
 ### 6.2. Sửa lỗi chính tả / bản dịch ở `.txt` hay `.xlsx`?
 - **Chỉnh trực tiếp trong cột `target_vi` (hoặc `source_en`) của `.xlsx`** (chỉ sửa chữ, không thêm/xoá dòng hay đổi `chapter`, `para`) **nếu file Excel đã bắt đầu gán nhãn/duyệt**. Lý do:
   - `auto_label.py`, `step6c_qa_pronouns.py` (khi truyền `--xlsx`) và `stage1.py prepare` đều đọc trực tiếp từ `.xlsx`, không đọc lại `.txt`.
-  - Với Ch.3–4 hiện tại, [`annotation_sheet.xlsx`](file:///E:/app/translation_language_novel_context/data/chapters_3_4/out/annotation_sheet.xlsx) đã có `176` dòng `narration`/`sfx` được đánh dấu `confirmed = Y`; nếu chạy lại `align_clean.py` từ `.txt` sẽ **ghi đè mất** phần đã duyệt này. *(Muốn lưu `.txt` đồng bộ để tham khảo sau này thì sửa thêm vào `.txt`, nhưng đừng chạy lại `align_clean.py` đè lên `.xlsx` đang làm.)*
+  - Với Ch.3–4 hiện tại, `data/chapters_3_4/out/annotation_sheet.xlsx` đã có `176` dòng `narration`/`sfx` được đánh dấu `confirmed = Y`; nếu chạy lại `align_clean.py` từ `.txt` sẽ **ghi đè mất** phần đã duyệt này. *(Muốn lưu `.txt` đồng bộ để tham khảo sau này thì sửa thêm vào `.txt`, nhưng đừng chạy lại `align_clean.py` đè lên `.xlsx` đang làm.)*
 - **Chỉ sửa trong `.txt` rồi chạy lại `align_clean.py` khi:** file `.xlsx` chưa gán nhãn gì, hoặc gặp lỗi ghép lệch hàng loạt / thiếu tiêu đề chương / sai ngắt cảnh `* * *` trong `align_report.md` cần dựng lại cấu trúc bảng từ đầu.
 
 ### 6.3. Các bước chạy cho Chương 3–4 (từ `annotation_sheet.xlsx` đã có)
 
-> **Lưu ý cấu hình:** [`stage1_config.json`](file:///E:/app/translation_language_novel_context/src/PREPARE_DATA_TRAIN/stage1_config.json) hiện trỏ tới `data\chapters_3_10\out\annotation_sheet.xlsx` *(chưa tồn tại)* và `"val": "10"`. Vì vậy khi chạy riêng cho Ch.3–4, cần truyền `--xlsx` và `--val` tường minh ở Bước 5–6 (hoặc sửa lại config).
+> **Lưu ý cấu hình:** [`stage1_config.json`](stage1_config.json) hiện trỏ tới `data\chapters_3_10\out\annotation_sheet.xlsx` *(chưa tồn tại)* và `"val": "10"`. Vì vậy khi chạy riêng cho Ch.3–4, cần truyền `--xlsx` và `--val` tường minh ở Bước 5–6 (hoặc sửa lại config).
 
 1. **Bước 1 — QA thô trước khi gán nhãn (`steps\step6c_qa_pronouns.py --unlabeled`):** xuất báo cáo ra file `.md` để sửa lỗi chính tả (`Sensi` → `Sensei`, `Perfect` → `Prefect`) và đại từ bất thường (`[4:208] ông`) trong cột `target_vi` của Excel:
    ```powershell
@@ -308,7 +308,7 @@ cd src\PREPARE_DATA_TRAIN
      --chapters 3-4
    ```
    Nếu mục `[7/7] Rule bao phủ` báo tổ hợp thiếu rule: chạy `python steps\step6b_show_missing.py` để xem nguyên văn; chỉ những cặp có dùng đại từ xưng hô mới thêm vào `pronoun_rules.csv` (`confirmed = Y`), rồi chạy lại `stage1.py prepare`.
-6. **Bước 6 — Xuất & kiểm tra đầu ra Stage 1 (`stage1.py export`, chưa cần qua Stage 2):** ghi đè `--val` (ví dụ `--val 4` hoặc `--val 2:78-`), kiểm tra [`export_report.md`](file:///E:/app/translation_language_novel_context/data/export/export_report.md) đảm bảo rò rỉ train/val bằng `0`:
+6. **Bước 6 — Xuất & kiểm tra đầu ra Stage 1 (`stage1.py export`, chưa cần qua Stage 2):** ghi đè `--val` (ví dụ `--val 4` hoặc `--val 2:78-`), kiểm tra `data/export/export_report.md` đảm bảo rò rỉ train/val bằng `0`:
    ```powershell
    python stage1.py export --dry-run --val 4
    python stage1.py export --val 4

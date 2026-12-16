@@ -2,7 +2,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from utils import split_into_chunks, stable_hash
+from src.database.utils import split_into_chunks, stable_hash
 
 class UnitTests(unittest.TestCase):
     def test_chunks_are_bounded(self):

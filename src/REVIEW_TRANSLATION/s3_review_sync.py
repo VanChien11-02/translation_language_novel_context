@@ -19,6 +19,7 @@ Lệnh luôn được in và ghi ra file chuong_N_save_command.txt cạnh file r
 và file Excel tạo từ CHÍNH run đó (lệch bản máy sẽ bị chặn, trừ khi --ignore-run-mismatch).
 """
 import argparse
+from contextlib import closing
 import re
 import subprocess
 import sys
@@ -41,7 +42,12 @@ def _norm(s):
 def read_excel(path, chapter):
     """Trả về {đoạn: dict(decision, final, error, note, gold, machine)} của một chương. Chỉ các dòng có mã 'chương-đoạn'."""
     from openpyxl import load_workbook
-    wb = load_workbook(path, read_only=True, data_only=True)
+    # Close the file even when header validation interrupts the row iterator.
+    with open(path, "rb") as source, closing(load_workbook(source, read_only=True, data_only=True)) as wb:
+        return _read_chapter_rows(wb, chapter)
+
+
+def _read_chapter_rows(wb, chapter):
     if EXCEL_SHEET not in wb.sheetnames:
         raise ValueError(f"Excel không có sheet '{EXCEL_SHEET}' (file do s3_review_sheet.py tạo).")
     rows = wb[EXCEL_SHEET].iter_rows(values_only=True)

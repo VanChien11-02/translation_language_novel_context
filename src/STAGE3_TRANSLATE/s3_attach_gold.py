@@ -1,4 +1,4 @@
-"""s3_attach_gold.py - điền bản dịch NGƯỜI vào ChapterParagraphs.TargetVI cho chương đã nhập chỉ có tiếng Anh (s3_ingest).
+r"""s3_attach_gold.py - điền bản dịch NGƯỜI vào ChapterParagraphs.TargetVI cho chương đã nhập chỉ có tiếng Anh (s3_ingest).
 
 Dùng khi muốn chạy s3_compare cho chương 101+ mà bạn tìm được bản dịch người. Khác step13_ingest --replace-unlabeled:
   - KHÔNG xoá và nạp lại đoạn. Chỉ UPDATE cột TargetVI của đoạn đã có; không đụng SourceEN, SourceHash, ParaIndex, Mode, nhãn,

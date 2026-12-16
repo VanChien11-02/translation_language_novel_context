@@ -1,5 +1,7 @@
 # Pilot runbook: chạy thử toàn bộ vòng với vài chục chương
 
+> Tài liệu thử nghiệm cũ dùng ctx.py. Với run hiện tại, xem [Stage 3](../STAGE3_TRANSLATE/README.md) và [Stage 4 qua Excel](STAGE4_EXCEL_QUICKSTART.md).
+
 > Làm theo thứ tự. Mỗi bước có **lệnh**, **cái cần nhìn**, và **khi nào dừng**. Cuối tài liệu là danh sách thứ cần gửi lại để quyết định có nạp cả 100 chương hay không.
 > Các phần dùng GPU Colab và SQL Server thật **chưa được chạy thử** ở môi trường soạn thảo; toàn bộ logic đã chạy qua selftest trên SQLite.
 

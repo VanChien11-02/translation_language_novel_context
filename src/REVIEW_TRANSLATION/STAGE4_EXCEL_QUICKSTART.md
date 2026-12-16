@@ -1,6 +1,6 @@
 # Stage 4 qua Excel
 
-Ví dụ này dùng chương **104** của run `r2`. Cặp file Stage 3 trong repo đã được đối chiếu và có đủ **126 đoạn**.
+Ví dụ này dùng chương **104** của run `r2`. Cặp file Stage 3 trên máy local đã được đối chiếu và có đủ **126 đoạn**.
 
 **Luồng thao tác** — Mở chương → tạo Excel → sửa trong sheet `Đọc` → xem trước → lưu vào SQL Server → chốt chương.
 
@@ -11,7 +11,7 @@ Nếu muốn dùng một bảng Excel cho cả nhóm, xem [chạy nhiều chươ
 Chạy các khối lệnh trong cùng một cửa sổ PowerShell để giữ các biến đường dẫn. Thêm `.venv` vào `PATH` để lệnh lưu do script đồng bộ gọi cũng dùng Python của repo.
 
 ```powershell
-Set-Location 'E:\app\translation_language_novel_context'
+# Mở PowerShell từ gốc repo.
 $env:Path = (Resolve-Path '.\.venv\Scripts').Path + ';' + $env:Path
 
 $Pending = 'data/out/out_ch104_105_r2/pending_chunks_ch104.jsonl'
@@ -86,7 +86,7 @@ Ví dụ dùng run `r2` của chương **104–105**. Cả hai chương phải �
 ### Mở cả nhóm và tạo một file Excel
 
 ```powershell
-Set-Location 'E:\app\translation_language_novel_context'
+# Mở PowerShell từ gốc repo.
 $env:Path = (Resolve-Path '.\.venv\Scripts').Path + ';' + $env:Path
 
 $Chapters = 104..105
@@ -136,6 +136,6 @@ foreach ($Chapter in $ChaptersToClose) {
 }
 ```
 
-Với một run chứa đủ các chương **101–105**, đổi `$Chapters` thành `101..105` và trỏ hai thư mục đến bộ file của run đó. Trong workspace hiện tại, bản dịch chương 101 ở `output/ch101` thiếu định danh run và chưa mở được bằng Stage 4. Muốn đưa chương 101 vào đợt duyệt, cần có bản Stage 3 strict và nhập bản đó vào SQL Server.
+Với một run chứa đủ các chương **101–105**, đổi `$Chapters` thành `101..105` và trỏ hai thư mục đến bộ file của run đó. Trong workspace hiện tại, bản dịch chương 101 ở `output/archive/gemma-3-4b/runs/ch101` thiếu định danh run và chưa mở được bằng Stage 4. Muốn đưa chương 101 vào đợt duyệt, cần có bản Stage 3 strict và nhập bản đó vào SQL Server.
 
 Nếu DB đang dùng run Gemma cho cả dải **102–105**, bạn có thể dùng `$Chapters = 102..105`, `$PendingDir = 'data/out/out_ch102_105'` và `$RunDir = 'output/ch102-105-gemma-4-e4b-ch1-90-full-v1'`. Đặt tên `$Xlsx` theo run này và dùng nhãn `gemma` thay cho `r2` trong `--runs`. Chương đã mở review bằng `r2` cần tiếp tục dùng bản dịch của `r2` cho phiên review đó.
