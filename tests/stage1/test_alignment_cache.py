@@ -34,3 +34,14 @@ class AlignmentFeatures(unittest.TestCase):
             present_characters(cache, text).clear()
             self.assertEqual(present_characters(cache, text), expected)
         self.assertEqual(len(cache["_presence_cache"]), 8)
+
+    def test_fast_filter_matches_original_regex(self):
+        import re
+        from step9_context import glossary_for, word_rx
+        forms = ["Kis", "SFX", "Trường", "K.S"]
+        for flags in (0, re.I):
+            item = dict(src="Kis", tgt="KIS", note="", keep=False, forms=forms,
+                        rx=[word_rx(f, flags) for f in forms])
+            legacy = {k: v for k, v in item.items() if k != "forms"}
+            for text in ("Kİſ!", "kıS", "Sfx", "123SFX", "TRƯỜNG", "k.s", "SKIS", "None"):
+                self.assertEqual(glossary_for([item], text), glossary_for([legacy], text))

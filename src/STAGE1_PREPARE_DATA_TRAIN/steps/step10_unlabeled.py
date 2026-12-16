@@ -29,7 +29,8 @@ from dataclasses import asdict, dataclass, replace
 
 from step3_import_db import BOOK_KEY, get_book_id
 from step7_chunking import chunk_paras
-from step9_context import (GENDER_VI, NO_LISTENER, PT, load_world, parse_names, render, word_rx)
+from step9_context import (GENDER_VI, NO_LISTENER, PT, load_world, parse_names, render, word_rx,
+                           glossary_for, search_text, may_match)
 
 import para_mode as PM          # src/shared: đoán mode từ văn bản (dùng chung train / dịch)
 
@@ -85,8 +86,9 @@ def present_characters(w, text):
     if cache is not None and text in cache:
         return list(cache[text])
     hits = []
+    folded = search_text(text)
     for c in w["chars"].values():
-        if c["kind"] == "person":
+        if c["kind"] == "person" and may_match(c["name"], folded):
             m = word_rx(c["name"]).search(text)
             if m:
                 hits.append((m.start(), c["id"]))
@@ -180,11 +182,7 @@ def build_context_unlabeled(w, chunk, scope_text="", cfg=None):
     truncated = max(0, len(lines) - cfg.max_lines)
     lines = lines[:cfg.max_lines]
 
-    gloss = []                                             # thuật ngữ: giống kiểu có nhãn (chỉ dựa vào văn bản)
-    for g in w["glossary"]:
-        if any(rx.search(text) for rx in g["rx"]):
-            gloss.append(dict(src=g["src"], vi=g["src"] if g["keep"] else g["tgt"],
-                              note="giữ nguyên" if g["keep"] else (g["note"] or None)))
+    gloss = glossary_for(w["glossary"], text)
 
     ctx = dict(style_guide=w["style_guide"], scene={}, characters=persons + groups,
                pronouns=lines, glossary=gloss, facts=[])

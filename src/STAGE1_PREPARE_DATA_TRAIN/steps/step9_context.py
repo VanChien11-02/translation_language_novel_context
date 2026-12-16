@@ -46,6 +46,29 @@ def word_rx(term, flags=re.I):
     return re.compile(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", flags)
 
 
+def search_text(text):
+    """Cheap negative filter. Keep the original regex for boundaries and positions."""
+    # Case-insensitive ASCII patterns also match İ, ı, ſ and K under re.I.
+    return text.replace("İ", "I").replace("ı", "i").casefold()
+
+
+def may_match(term, folded):
+    return not term.isascii() or term.lower() in folded
+
+
+def glossary_for(entries, text):
+    folded = search_text(text)
+    gloss = []
+    for entry in entries:
+        forms = entry.get("forms")
+        if forms and not any(may_match(f, folded) for f in forms):
+            continue
+        if any(rx.search(text) for rx in entry["rx"]):
+            gloss.append(dict(src=entry["src"], vi=entry["src"] if entry["keep"] else entry["tgt"],
+                              note="giữ nguyên" if entry["keep"] else (entry["note"] or None)))
+    return gloss
+
+
 def parse_names(label):
     return [x.strip() for x in str(label).split(",") if x.strip()]
 
@@ -79,7 +102,7 @@ def load_world(cur, book_id):
     for src, tgt, ttype, note, keep, variants in cur.fetchall():
         forms = [src] + [v.strip() for v in re.split(r"[|;]", variants or "") if v.strip()]
         flags = 0 if ttype == "sfx" else re.I           # tiếng động phân biệt hoa/thường
-        w["glossary"].append(dict(src=src, tgt=tgt, note=note, keep=bool(keep), rx=[word_rx(f, flags) for f in forms]))
+        w["glossary"].append(dict(src=src, tgt=tgt, note=note, keep=bool(keep), forms=forms, rx=[word_rx(f, flags) for f in forms]))
 
     cur.execute("SELECT c.ChapterNumber, s.StartPara, s.EndPara, s.Location, s.TimeOfDay, s.Mood, s.SummaryVI "
                 "FROM dbo.ChapterScenes s JOIN dbo.Chapters c ON c.ChapterId = s.ChapterId "
@@ -127,8 +150,9 @@ def build_context(w, chunk):
                 for n in parse_names(w["chars"][i]["name"]):
                     if n in w["by_name"]:
                         add(w["by_name"][n]["id"])
+    folded = search_text(text)
     for c in w["chars"].values():
-        if c["kind"] == "person" and word_rx(c["name"]).search(text):
+        if c["kind"] == "person" and may_match(c["name"], folded) and word_rx(c["name"]).search(text):
             add(c["id"])
 
     persons, groups = [], []
@@ -166,11 +190,7 @@ def build_context(w, chunk):
                          self=rule["self"], address=rule["address"], refer=rule["refer"]))
 
     # 3) Thuật ngữ: chỉ những mục xuất hiện trong chunk
-    gloss = []
-    for g in w["glossary"]:
-        if any(rx.search(text) for rx in g["rx"]):
-            gloss.append(dict(src=g["src"], vi=g["src"] if g["keep"] else g["tgt"],
-                              note="giữ nguyên" if g["keep"] else (g["note"] or None)))
+    gloss = glossary_for(w["glossary"], text)
 
     # 4) Cảnh
     sc = scene_for(w, ch, first)
