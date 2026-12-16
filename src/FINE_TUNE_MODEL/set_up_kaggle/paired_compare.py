@@ -24,6 +24,7 @@ METRICS = [  # (khóa, nhãn, True nếu thấp hơn là tốt hơn)
     ("pron", "vi phạm xưng hô ròng / chunk (trừ đoạn gold cũng bị báo)", True),
     ("numdiff", "đoạn lệch số / chunk", True),
     ("fail", "chunk hỏng cấu trúc (lặp / thừa / thiếu đoạn)", True),
+    ("artifact", "chunk có chữ Hán lẫn hoặc chuỗi ký tự lặp (yyyyy)", True),
     ("sim", "độ giống gold (thô)", False),
 ]
 
@@ -34,7 +35,10 @@ def chunk_metrics(sample):
     skip = set(sample.get("gold_pron_bad") or [])             # đoạn mà gold cũng bị báo: không tính cho model
     pron = sum(1 for b in sample["pron_bad"] if not (isinstance(b, dict) and b.get("id") in skip))
     return dict(pron=pron, numdiff=len(Q.number_diffs(sample["output"], sample["gold"])),
-                fail=1.0 if bad_structure else 0.0, sim=sample["mean_sim"])
+                fail=1.0 if bad_structure else 0.0, sim=sample["mean_sim"],
+                artifact=1.0 if (Q.cjk_count(sample["output"]) > Q.cjk_count(sample["gold"])
+                                 or (Q.max_char_run(sample["output"]) >= Q.RUN_AT
+                                     and Q.max_char_run(sample["output"]) > Q.max_char_run(sample["gold"]))) else 0.0)
 
 
 def load_group(dirs, which):
@@ -79,6 +83,30 @@ def render(rows, n_chunks, nameA, nameB):
     return "\n".join(out)
 
 
+def bundle_signatures(dirs):
+    """{thư mục: (băm val.jsonl, băm val_labeled.jsonl)} lấy từ results.json; thiếu thì None."""
+    out = {}
+    for d in dirs:
+        p = os.path.join(d, "results.json")
+        b = (json.load(open(p, encoding="utf-8")).get("bundle_sha256") or {}) if os.path.isfile(p) else {}
+        out[d] = (b.get("val.jsonl"), b.get("val_labeled.jsonl"))
+    return out
+
+
+def check_same_bundle(dirs_a, dirs_b):
+    """Trả về danh sách mô tả vấn đề nếu các lần chạy dùng val/val_labeled KHÁC nhau (prompt hoặc nhãn khác thì so sánh vô nghĩa)."""
+    sig = {**bundle_signatures(dirs_a), **bundle_signatures(dirs_b)}
+    known = {v for v in sig.values() if v != (None, None)}
+    problems = []
+    if len(known) > 1:
+        problems.append("các lần chạy dùng bundle val khác nhau (val.jsonl hoặc val_labeled.jsonl): " +
+                        "; ".join(f"{os.path.basename(d.rstrip('/'))}=({(v[0] or '-')[:8]},{(v[1] or '-')[:8]})" for d, v in sorted(sig.items())))
+    missing = [os.path.basename(d.rstrip("/")) for d, v in sig.items() if v == (None, None)]
+    if missing and known:
+        problems.append("không có băm bundle trong results.json của: " + ", ".join(missing))
+    return problems
+
+
 def by_chapter_rows(A, B):
     """[(chương, số chunk, {metric: (A, B, A-B)})] cho từng chương; không có khoảng tin cậy vì mỗi chương chỉ vài chunk."""
     rows = []
@@ -105,9 +133,16 @@ if __name__ == "__main__":
     ap.add_argument("b")
     ap.add_argument("--set", default=None, help="labeled | unlabeled (mặc định: tất cả)")
     ap.add_argument("--boot", type=int, default=10000)
+    ap.add_argument("--allow-different-bundle", action="store_true",
+                    help="vẫn so sánh dù các lần chạy dùng val/val_labeled khác nhau (không khuyến nghị)")
     ap.add_argument("--by-chapter", action="store_true", help="thêm bảng chênh lệch theo từng chương")
     ap.add_argument("--split-at", type=int, help="tách thêm hai bảng: chương <= N (chương cũ, đo mức quên) và chương > N (chương mới)")
     args = ap.parse_args()
+    probs = check_same_bundle(args.a.split(","), args.b.split(","))
+    if probs:
+        print("CẢNH BÁO so sánh không công bằng:\n  - " + "\n  - ".join(probs))
+        if not args.allow_different_bundle:
+            sys.exit("Dừng. Chạy lại các lần mốc bằng --eval-only với bundle hiện tại (hoặc thêm --allow-different-bundle để bỏ qua).")
     A, B = load_group(args.a.split(","), args.set), load_group(args.b.split(","), args.set)
     rows, n = compare(A, B, args.boot)
     if not n:

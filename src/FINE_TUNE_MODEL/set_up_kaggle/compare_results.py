@@ -30,7 +30,7 @@ def gen_label(d):
 
 def table(res):
     cols = ["run", "tập val", "para_ok", "vi phạm xưng hô", "vi phạm ròng", "giống gold", "mẫu lặp(>=%d)" % Q.LOOP_AT, "lặp max",
-            "đoạn lệch số", "tên riêng nhớ", "train s", "sampling"]
+            "đoạn lệch số", "chunk lẫn chữ Hán", "chunk chuỗi ký tự lặp", "tên riêng nhớ", "train s", "sampling"]
     rows = []
     for m, d in res.items():
         for key, e in d["eval"].items():
@@ -38,7 +38,7 @@ def table(res):
             q = Q.aggregate(ss)
             net = sum(1 for s in ss for b in s["pron_bad"] if b["id"] not in s["gold_pron_bad"]) if ss and all("gold_pron_bad" in s for s in ss) else None
             rows.append([m, key, e["para_ok_rate"], "%s (%s/%s)" % (e["pronoun_violation_rate"], e["pronoun_violations"], e["pronoun_checked"]),
-                         net, e["mean_similarity_to_gold"], q["loop_samples"], q["max_loop"], q["num_diff_paras"],
+                         net, e["mean_similarity_to_gold"], q["loop_samples"], q["max_loop"], q["num_diff_paras"], q["cjk_chunks"], q["run_chunks"],
                          q["name_recall"], d.get("train_seconds"), gen_label(d)])
     fmt = lambda v: "-" if v is None else str(v)
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
@@ -62,6 +62,10 @@ def issues(res, top_names=12):
                 extra_ids = [p for p in out_ids if p not in gold_ids]
                 if missing_ids or extra_ids or s["flags"]:
                     lines.append(f"- ĐOẠN {tag}: gold {len(gold_ids)} đoạn, bản dịch {len(out_ids)}; thiếu {missing_ids or '-'}; thừa {extra_ids or '-'}; cờ {s['flags'] or '-'}")
+                if a["cjk"] > a["cjk_gold"]:
+                    lines.append(f"- LẪN CHỮ HÁN/NHẬT/HÀN {tag}: {a['cjk']} ký tự (gold: {a['cjk_gold']})")
+                if a["run"] >= Q.RUN_AT and a["run"] > a["run_gold"]:
+                    lines.append(f"- CHUỖI KÝ TỰ LẶP {tag}: chuỗi dài {a['run']} (gold: {a['run_gold']})")
                 if a["loop"] >= Q.LOOP_AT:
                     lines.append(f"- VÒNG LẶP {tag}: cụm 3 từ lặp {a['loop']} lần (gold tối đa {a['loop_gold']})")
                 for pid, only_gold, only_out in a["num_diffs"]:

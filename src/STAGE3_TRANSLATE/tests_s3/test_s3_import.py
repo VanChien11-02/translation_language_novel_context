@@ -529,6 +529,14 @@ class RunResolution(unittest.TestCase):
         d = self.make_run("mixed", mixed, ("test-run", "fp-test"), identity=evidence)
         self.assertEqual(self.run_import([d])[0], 2)
 
+    def test_strict_without_training_hash_imports_with_unverified_evidence(self):
+        evidence = {"adapter_evidence": "unverified"}
+        rows = [dict(row, **evidence) for row in self.rows.values()]
+        d = self.make_run("without_training_hash", rows, ("test-run", "fp-test"), identity=evidence, compatibility=evidence)
+        rc, report = self.run_import([d], "--apply")
+        self.assertEqual(rc, 0, report)
+        self.assertEqual(self.mock_write.call_args.kwargs["provenance"]["adapter_evidence"], "unverified")
+
     def test_manifest_import_rejects_mixed_model_versions(self):
         d = self.make_run("lan_01", [self.rows[self.c0], dict(self.rows[self.c1], model_version_id=9)], ("test-run", "fp-test"))
         rc, report = self.run_import([d], "--apply")

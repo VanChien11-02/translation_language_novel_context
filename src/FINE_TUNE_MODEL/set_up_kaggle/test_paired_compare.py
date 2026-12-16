@@ -4,7 +4,7 @@ import paired_compare as P
 
 
 def metrics_map(vals):
-    return {(10, i): dict(pron=v, numdiff=0.0, fail=0.0, sim=0.7) for i, v in enumerate(vals)}
+    return {(10, i): dict(pron=v, numdiff=0.0, fail=0.0, artifact=0.0, sim=0.7) for i, v in enumerate(vals)}
 
 
 class Paired(unittest.TestCase):
@@ -40,6 +40,14 @@ class Paired(unittest.TestCase):
         m = P.chunk_metrics(ok)
         self.assertEqual((m["fail"], m["pron"]), (0.0, 2))
 
+    def test_artifact_metric_flags_cjk_and_char_runs_only_when_not_in_gold(self):
+        base = dict(gold="[P1] Thầy rất khắt khe.", flags=[], pron_bad=[], mean_sim=0.5)
+        self.assertEqual(P.chunk_metrics(dict(base, output="[P1] Thầy rất khắt刻."))["artifact"], 1.0)
+        self.assertEqual(P.chunk_metrics(dict(base, output="[P1] Thầy rất khắt khe yyyyy."))["artifact"], 1.0)
+        self.assertEqual(P.chunk_metrics(dict(base, output="[P1] Thầy rất khắt khe."))["artifact"], 0.0)
+        gold_run = dict(base, gold="[P1] Aaaaaa!", output="[P1] Aaaaaa!")        # gold vốn có chuỗi dài: không tính là lỗi
+        self.assertEqual(P.chunk_metrics(gold_run)["artifact"], 0.0)
+
     def test_gold_violation_paragraphs_are_not_counted(self):
         s = dict(gold="[P1] a\n[P2] b", output="[P1] a\n[P2] b", flags=[], mean_sim=0.9,
                  pron_bad=[{"id": "P1"}, {"id": "P2"}], gold_pron_bad=["P1"])
@@ -47,12 +55,41 @@ class Paired(unittest.TestCase):
         s.pop("gold_pron_bad")                       # dữ liệu cũ không có khóa này: đếm hết
         self.assertEqual(P.chunk_metrics(s)["pron"], 2)
 
+    def make_run(self, root, name, val, vl):
+        import json
+        import os
+        d = os.path.join(root, name)
+        os.makedirs(d)
+        json.dump({"bundle_sha256": {"val.jsonl": val, "val_labeled.jsonl": vl}}, open(os.path.join(d, "results.json"), "w"))
+        return d
+
+    def test_different_bundles_are_flagged(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as r:
+            a1 = self.make_run(r, "after_s1", "bbbbbbbb11", "7ee05f3322")
+            b1 = self.make_run(r, "base_s1", "c50cc78e22", "44261d3633")
+            probs = P.check_same_bundle([a1], [b1])
+            self.assertEqual(len(probs), 1)
+            self.assertIn("after_s1=(bbbbbbbb,7ee05f33)", probs[0])
+            self.assertIn("base_s1=(c50cc78e,44261d36)", probs[0])
+
+    def test_same_bundle_passes_and_missing_hash_noted(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as r:
+            a1 = self.make_run(r, "a", "v", "l")
+            b1 = self.make_run(r, "b", "v", "l")
+            self.assertEqual(P.check_same_bundle([a1], [b1]), [])
+            c1 = os.path.join(r, "c")
+            os.makedirs(c1)                                              # không có results.json
+            self.assertEqual(len(P.check_same_bundle([a1], [c1])), 1)
+
     def test_no_common_chunks_returns_empty_instead_of_crashing(self):
-        self.assertEqual(P.compare(metrics_map([1]), {(99, 0): dict(pron=1, numdiff=0, fail=0, sim=0.5)}, boot=50), ([], 0))
+        self.assertEqual(P.compare(metrics_map([1]), {(99, 0): dict(pron=1, numdiff=0, fail=0, artifact=0, sim=0.5)}, boot=50), ([], 0))
 
     def test_by_chapter_rows_and_render(self):
         def mm(ch, vals):
-            return {(ch, i): dict(pron=v, numdiff=0.0, fail=0.0, sim=0.7) for i, v in enumerate(vals)}
+            return {(ch, i): dict(pron=v, numdiff=0.0, fail=0.0, artifact=0.0, sim=0.7) for i, v in enumerate(vals)}
         A = {**mm(10, [1, 1, 1]), **mm(60, [3, 3])}
         B = {**mm(10, [1, 0, 1]), **mm(60, [1, 1])}
         rows = P.by_chapter_rows(A, B)

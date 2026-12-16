@@ -36,6 +36,20 @@ class Checks(unittest.TestCase):
         t0 = time.time(); Q.loop_score("[P1] " + "Gri" * 3000)
         self.assertLess(time.time() - t0, 2)
 
+    def test_cjk_and_char_run_detection(self):
+        self.assertEqual(Q.cjk_count("Thầy rất khắt刻 khe"), 1)
+        self.assertEqual(Q.cjk_count("Thầy rất khắt khe"), 0)
+        self.assertEqual(Q.max_char_run("khẩn cấpyyyyy"), 5)
+        self.assertEqual(Q.max_char_run("Ughh...! Hmm"), 2)           # tiếng thở dài hợp lệ không bị tính
+        self.assertEqual(Q.max_char_run("Hello"), 2)
+
+    def test_aggregate_counts_artifacts_relative_to_gold(self):
+        samples = [dict(output="[P1] khắt刻", gold="[P1] khắt khe", pron_bad=[], flags=[], mean_sim=0.5),
+                   dict(output="[P1] oyyyyyy", gold="[P1] ok", pron_bad=[], flags=[], mean_sim=0.5),
+                   dict(output="[P1] Aaaaaa", gold="[P1] Aaaaaa", pron_bad=[], flags=[], mean_sim=0.5)]
+        agg = Q.aggregate(samples)
+        self.assertEqual((agg["cjk_chunks"], agg["run_chunks"]), (1, 1))
+
     def test_name_recall_finds_missing_glossary_term(self):
         out = GOLD.replace("Hiểm", "Hí")
         hit, total, missing = Q.name_recall(out, GOLD)

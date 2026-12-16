@@ -114,16 +114,15 @@ def main(argv=None):
         return 0
     if args.activate and not args.yes:
         sys.exit("--activate làm đổi model mặc định của Stage 3; thêm --yes để xác nhận.")
-    # conn_str = os.environ.get("CT_DB_CONN")
-    conn_str = os.environ.get(
-        "CTX_CONN",
-        "DRIVER={ODBC Driver 18 for SQL Server};SERVER=localhost;DATABASE=ContextTranslate;"
-        "Trusted_Connection=yes;TrustServerCertificate=yes",
+    CONN_STR = os.environ.get(
+    "CTX_CONN",
+    "DRIVER={ODBC Driver 18 for SQL Server};SERVER=localhost;DATABASE=ContextTranslate;"
+    "Trusted_Connection=yes;TrustServerCertificate=yes",
     )
-    if not conn_str:
-        sys.exit("cần biến môi trường CT_DB_CONN (chuỗi kết nối pyodbc)")
+    if not CONN_STR:
+        sys.exit("cần biến môi trường CTX_CONN (chuỗi kết nối pyodbc)")
     import pyodbc
-    conn = pyodbc.connect(conn_str, autocommit=False)
+    conn = pyodbc.connect(CONN_STR, autocommit=False)
     try:
         cur = conn.cursor()
         new_id = None

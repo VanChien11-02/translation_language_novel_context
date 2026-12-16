@@ -23,9 +23,9 @@ def bundle():
             "sha256": {"train.jsonl": "a" * 64}}
 
 
-def adapter_evidence(directory):
+def adapter_evidence(directory, model="gemma-3-4b"):
     from model_adapter import PRESETS
-    preset = PRESETS["gemma-3-4b"]
+    preset = PRESETS[model]
     with open(os.path.join(directory, "adapter_config.json"), "w", encoding="utf-8") as f:
         json.dump({"base_model_name_or_path": preset["name"], "peft_type": "LORA"}, f)
     files = {}
@@ -51,6 +51,13 @@ class CheckInputs(unittest.TestCase):
 
     def test_matching_inputs_pass(self):
         self.assertEqual(self.check(), [])
+
+    def test_gemma4_passes_strict_with_its_own_metadata_only(self):
+        args, results = adapter_evidence(self.args["adapter_dir"], "gemma-4-e4b")
+        results["base_model"] = "gemma-4-e4b"
+        self.assertEqual(T.check_inputs(self.path, bundle(), results, **args), [])
+        with self.assertRaisesRegex(C.CompatError, "adapter_results.family"):
+            T.check_inputs(self.path, bundle(), self.results, **args)
 
     def test_different_pronoun_config_is_refused_in_both_modes(self):
         b = bundle()
@@ -157,9 +164,9 @@ class RunIdentity(unittest.TestCase):
         return args + list(extra)
 
     def test_strict_refuses_missing_evidence_before_model_load(self):
-        argv = self.argv()
-        for path, field in ((argv[-1], "adapter_sha256"), (self.bundle, "para_mode_sha256"),
-                            (self.bundle, "pronoun_config"), (self.bundle, "template_sha256")):
+        self.argv()
+        for path, field in ((self.bundle, "para_mode_sha256"), (self.bundle, "pronoun_config"),
+                            (self.bundle, "template_sha256")):
             with self.subTest(field=field):
                 with open(path, encoding="utf-8") as f:
                     value = json.load(f)
@@ -177,6 +184,20 @@ class RunIdentity(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("adapter-results", report)
         self.assertFalse(os.path.exists(self.run_dir))
+
+    def test_strict_without_training_hash_reaches_model_and_keeps_run_digest(self):
+        results_path = Path(self.argv()[-1])
+        results = json.loads(results_path.read_bytes())
+        del results["adapter_sha256"]
+        results_path.write_text(json.dumps(results), encoding="utf-8")
+
+        self.assertEqual(self.main()[0], "đã tới bước nạp model")
+        manifest = R.load_manifest(self.run_dir)
+        self.assertEqual(manifest["identity"]["compat_mode"], "strict")
+        self.assertEqual(manifest["identity"]["adapter_digest"], R.adapter_digest(self.adapter))
+        self.assertEqual(manifest["identity"]["adapter_evidence"], "unverified")
+        self.assertEqual(manifest["compatibility"]["adapter_evidence"], "unverified")
+        self.assertEqual(manifest["compatibility"]["missing"], [])
 
     def test_experimental_run_records_reason_and_can_resume(self):
         from unittest.mock import Mock, patch

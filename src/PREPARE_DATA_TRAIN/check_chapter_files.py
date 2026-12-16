@@ -13,9 +13,9 @@ from collections import Counter
 
 # Phải giống align_clean.py (bản đã vá cho tiêu đề dạng '##### Chapter 3: Tên #####')
 CH_SRC = re.compile(r"^[#\s]*Chapter\s+(\d+)\s*[:.\-]\s*(.*?)[#\s]*$", re.I)
-CH_TGT = re.compile(r"^[#\s]*Chương\s+(\d+)\s*[:.\-]\s*(.*?)[#\s]*$", re.I)
+CH_TGT = re.compile(r"^[-\s]*Chương\s+(\d+)\s*[:.\-]\s*(.*?)[#\s]*$", re.I)
 LOOKS_SRC = re.compile(r"^[#\s]*Chapter\b", re.I)
-LOOKS_TGT = re.compile(r"^[#\s]*Chương\b", re.I)
+LOOKS_TGT = re.compile(r"^[-\s]*Chương\b", re.I)
 SEP = re.compile(r"^(\*\s*){3}$|^[-_=]{3,}$")
 JUNK = re.compile(r"^[+\-_=~\s]*$")
 NOTE_BLOCK_HEAD = re.compile(

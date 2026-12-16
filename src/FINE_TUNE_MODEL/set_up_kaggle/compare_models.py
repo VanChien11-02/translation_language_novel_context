@@ -8,7 +8,7 @@ Chạy thử nhanh (vài phút, kiểm tra pipeline):  thêm  --max-steps 8 --ev
 THỬ SAMPLING KHÁC KHÔNG CẦN TRAIN LẠI (nạp adapter đã lưu ở <out-dir>/<model>/adapter):
   !python compare_models.py --model gemma-3-4b --data-dir ... --out-dir /kaggle/working/runs \
       --eval-only --tag _greedy --greedy --rep-penalty 1.1 --eval-sets labeled
-Kết quả ghi vào <out-dir>/<model><tag>/ nên nằm cạnh lần chạy gốc. Mặc định eval dùng hậu tố _eval; compare_results.py sẽ gom tất cả.
+Kết quả ghi vào <out-dir>/<model><tag>/ nên nằm cạnh lần chạy gốc; compare_results.py sẽ gom tất cả.
 
 Ghi chú: adapter lưu bằng model.save_pretrained; nạp lại bằng Unsloth from_pretrained(<thư mục adapter>).
 Phần train đã chạy thật trên Kaggle T4 (Qwen3-4B, Gemma 3 4B); chế độ --eval-only và các tham số sampling MỚI thêm, chưa chạy thật.
@@ -68,22 +68,16 @@ def main():
     ap.add_argument("--top-k", type=int, default=0, help="0 = tắt")
     ap.add_argument("--rep-penalty", type=float, default=1.05)
     ap.add_argument("--no-repeat-ngram", type=int, default=0, help="0 = tắt (tiếng Việt lặp âm tiết hợp lệ nên đặt thấp dễ hại)")
+    ap.add_argument("--batch-size", type=int, default=1, help="dịch theo lô N chunk cùng lúc (nhanh hơn nhiều; mặc định 1 để giữ kết quả cũ). Đừng trộn batch-size khác nhau khi so sánh ghép cặp")
+    ap.add_argument("--batch-sort", choices=["source", "prompt"], default="source", help="cách gom chunk vào lô khi --batch-size > 1")
     ap.add_argument("--ban-cjk", action="store_true", help="cấm sinh token chữ Hán/Nhật/Hàn khi dịch (Qwen hay lẫn chữ Hán vào bản dịch tiếng Việt)")
     ap.add_argument("--greedy", action="store_true", help="không lấy mẫu ngẫu nhiên (bỏ qua temperature/top-p/top-k)")
     ap.add_argument("--sample-seed", type=int, default=None, help="seed khi sampling; chạy nhiều seed để đo tần suất vòng lặp")
     # --- chỉ đánh giá lại adapter đã train
     ap.add_argument("--eval-only", action="store_true", help="nạp adapter đã lưu và chỉ dịch val, không train")
     ap.add_argument("--adapter-dir", help="mặc định: <out-dir>/<model>/adapter")
-    ap.add_argument("--tag", default="", help="hậu tố tên lần chạy, ví dụ _greedy (eval mặc định _eval)")
+    ap.add_argument("--tag", default="", help="hậu tố tên lần chạy, ví dụ _greedy")
     args = ap.parse_args()
-    run_name = args.model + (args.tag or ("_eval" if args.eval_only else ""))
-    base_out = os.path.join(args.out_dir, args.model)
-    out = os.path.join(args.out_dir, run_name)
-    results_path = os.path.join(out, "results.json")
-    if args.eval_only and os.path.exists(results_path):
-        with open(results_path, encoding="utf-8") as f:
-            if json.load(f).get("eval_only") is not True:
-                ap.error(f"{out} có kết quả train; dùng --tag khác để lưu kết quả eval")
 
     # unsloth phải được import TRƯỚC transformers/trl
     from unsloth import FastLanguageModel, FastModel
@@ -97,6 +91,9 @@ def main():
 
     preset = MA.PRESETS[args.model]
     name = args.model_name or preset["name"]
+    run_name = args.model + args.tag
+    base_out = os.path.join(args.out_dir, args.model)
+    out = os.path.join(args.out_dir, run_name)
     os.makedirs(out, exist_ok=True)
     Loader = FastLanguageModel if preset["loader"] == "language" else FastModel
 
@@ -105,7 +102,7 @@ def main():
     styles = set(args.styles.split(","))
     cfg = MA.FAMILIES[preset["family"]]
     n_train = dropped = train_sec = peak_gb = train_loss = stats = steps = None
-    sync = resume_path = adapter_sha256 = None
+    sync = resume_path = None
 
     if args.eval_only:
         adapter = args.adapter_dir or os.path.join(base_out, "adapter")
@@ -188,13 +185,18 @@ def main():
                            snapshot_download=lambda **kw: snapshot_download(token=token, **kw))
             sync.ensure_repo()
         fp = RU.fingerprint(keep, vars(args))
-        trainer = SFTTrainer(model=model, tokenizer=tok, train_dataset=Dataset.from_dict({"text": keep}), args=SFTConfig(
+        trainer_tokenizer = {"tokenizer": tok}
+        sequence_options = {}
+        if preset["family"] == "gemma4":
+            trainer_tokenizer = {"processing_class": ttok}
+            sequence_options = {"eos_token": cfg["end"], "max_length": args.max_seq}
+        trainer = SFTTrainer(model=model, **trainer_tokenizer, train_dataset=Dataset.from_dict({"text": keep}), args=SFTConfig(
             dataset_text_field="text", per_device_train_batch_size=args.batch, gradient_accumulation_steps=args.grad_accum,
             num_train_epochs=args.epochs, max_steps=args.max_steps, learning_rate=args.lr, warmup_ratio=0.05,
             lr_scheduler_type="linear", optim="adamw_8bit", weight_decay=0.01, logging_steps=5, seed=args.seed,
             report_to="none", output_dir=ckpt_dir, packing=args.packing,
             save_strategy="steps" if args.save_steps else "no", save_steps=args.save_steps or 500,
-            save_total_limit=args.save_total_limit))
+            save_total_limit=args.save_total_limit, **sequence_options))
         try:                                                 # PHẢI chạy trước khi ghi resume_meta.json mới
             resume_path = RU.resolve_resume(args.resume, ckpt_dir, fp, sync, os.path.join(out, "hub_resume"))
         except RU.ResumeError as e:
@@ -217,13 +219,9 @@ def main():
         res = trainer.train(resume_from_checkpoint=resume_path)
         train_sec, train_loss, steps = round(time.time() - t0), res.training_loss, res.global_step
         peak_gb = round(torch.cuda.max_memory_allocated() / 2**30, 2)
-        adapter_dir = os.path.join(out, "adapter")
-        model.save_pretrained(adapter_dir)
-        weights = os.path.join(adapter_dir, "adapter_model.safetensors")
-        if os.path.isfile(weights):
-            adapter_sha256 = TU.sha256_file(weights)
+        model.save_pretrained(os.path.join(out, "adapter"))
         if sync:
-            sync.push_final(adapter_dir)                          # đẩy adapter cuối NGAY, trước khi đánh giá
+            sync.push_final(os.path.join(out, "adapter"))          # đẩy adapter cuối NGAY, trước khi đánh giá
 
     # ---- đánh giá bằng đúng prompt inference
     Loader.for_inference(model)
@@ -236,22 +234,24 @@ def main():
         summ, results = MA.evaluate(
             model, ttok, recs, TU, PT, labeled_recs=val_labeled, n=args.eval_n, temperature=args.temperature,
             top_p=args.top_p, top_k=args.top_k or None, repetition_penalty=args.rep_penalty,
-            no_repeat_ngram_size=args.no_repeat_ngram, greedy=args.greedy, seed=args.sample_seed, ban_cjk=args.ban_cjk)
+            no_repeat_ngram_size=args.no_repeat_ngram, greedy=args.greedy, seed=args.sample_seed, ban_cjk=args.ban_cjk, batch_size=args.batch_size, batch_sort=args.batch_sort)
         summary[key] = summ
         print(key, summ)
+        print(f"  tốc độ: {summ['timing']['sec_per_chunk']}s/chunk, khoảng {summ['timing']['tok_per_s']} token/s, batch {summ['timing']['batch_size']}, "
+              f"{summ['timing']['steps_per_s']} bước/s, hiệu suất lô {summ['timing']['decode_efficiency']}")
         labeled_index = TU.index_labeled_paras(val_labeled)
         for r, rec in zip(results, recs):
             gold_text = PT.render_target(rec["paras"], rec["target"])
             # đoạn mà CHÍNH bản gold cũng bị báo vi phạm (rule/nhãn chưa khớp): không tính lỗi của model ở đó
             gold_bad = [b["id"] for b in TU.score_output(rec, gold_text, labeled_index=labeled_index)["pron_bad"]]
             samples.append(dict(set=key, chapter=r["chapter"], para_start=r["para_start"], flags=r["flags"], gold_pron_bad=gold_bad,
-                                mean_sim=round(r["mean_sim"], 4), pron_bad=r["pron_bad"], output=r["output"],
+                                mean_sim=round(r["mean_sim"], 4), pron_bad=r["pron_bad"], output=r["output"], seconds=r.get("seconds"), tokens_out=r.get("tokens_out"),
                                 gold=PT.render_target(rec["paras"], rec["target"]),
                                 source="\n".join(f"[{p['id']}] {p['text']}" for p in rec["paras"])))
 
-    TU.write_json(results_path, dict(
+    TU.write_json(os.path.join(out, "results.json"), dict(
         model=run_name, base_model=args.model, hf_name=name, family=preset["family"], template_version=man["template_version"],
-        bundle_sha256=man.get("sha256"), adapter_sha256=adapter_sha256, styles=sorted(styles), eval_only=args.eval_only, n_train=n_train,
+        bundle_sha256=man.get("sha256"), styles=sorted(styles), eval_only=args.eval_only, n_train=n_train,
         init_adapter=args.init_adapter, train_chapters=args.train_chapters, replay_frac=args.replay_frac,
         resumed_from=resume_path, save_steps=args.save_steps, hub_repo=args.push_to_hub, hub_subdir=(args.hub_subdir or run_name) if args.push_to_hub else None,
         dropped_too_long=dropped, tokens=stats, args=vars(args), train_loss=train_loss, train_seconds=train_sec, optimizer_steps=steps,
@@ -260,9 +260,10 @@ def main():
         for s in samples:
             f.write(json.dumps(s, ensure_ascii=False) + "\n")
     if sync:
-        sync.push_file(results_path)
+        sync.push_file(os.path.join(out, "results.json"))
         sync.push_file(os.path.join(out, "samples.jsonl"))
     print(f"xong: {out}  (train {train_sec}s, đỉnh VRAM {peak_gb} GB)")
+
 
 if __name__ == "__main__":
     main()

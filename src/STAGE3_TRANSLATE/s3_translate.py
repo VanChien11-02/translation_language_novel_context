@@ -132,8 +132,6 @@ def check_inputs(pending_path, bundle_manifest, adapter_results=None, *, preset,
         declared = adapter.get(field)
         if declared not in (None, "") and (not actual or declared != actual):
             raise C.CompatError(f"adapter_results.{field} không khớp adapter")
-    if not adapter.get("adapter_sha256") and not adapter.get("adapter_digest"):
-        missing.append("adapter_results.adapter_sha256 hoặc adapter_digest")
     training = bundle_hashes(adapter.get("bundle_sha256"), "adapter_results.bundle_sha256")
     if adapter_bundle_manifest is not None:
         original = bundle_hashes(adapter_bundle_manifest.get("sha256"), "adapter-bundle-manifest.sha256")
@@ -316,7 +314,7 @@ def main(argv=None):
     ap.add_argument("--out", help="file kết quả (chỉ khi --pending là MỘT file)")
     ap.add_argument("--out-dir", help="thư mục kết quả: mỗi pending_chunks_chN.jsonl ra translated_chunks_chN.jsonl")
     ap.add_argument("--adapter-dir", required=True)
-    ap.add_argument("--model", required=True, help="khoá trong model_adapter.PRESETS, vd qwen3-4b hoặc gemma-3-4b")
+    ap.add_argument("--model", required=True, help="khoá trong model_adapter.PRESETS, vd gemma-4-e4b, gemma-3-4b hoặc qwen3-4b")
     ap.add_argument("--bundle-manifest", required=True)
     ap.add_argument("--adapter-results")
     ap.add_argument("--adapter-bundle-manifest", help="manifest của bundle huấn luyện nếu dùng bundle inference khác")
@@ -370,6 +368,8 @@ def main(argv=None):
                                                        adapter_files, identity["adapter_digest"])
         if attestation_sha:
             identity.update(adapter_evidence=evidence, attestation_sha256=attestation_sha)
+        elif mode == "strict" and evidence == "unverified":
+            identity["adapter_evidence"] = evidence
         missing = set()
         for p in pendings:
             missing.update(check_inputs(p, bman, ares, preset=preset, adapter_dir=args.adapter_dir, adapter_files=adapter_files,

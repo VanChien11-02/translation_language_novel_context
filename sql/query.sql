@@ -19,3 +19,7 @@ SELECT c.ChapterNumber, t.ChunkIndex, t.SourceEN, t.TargetVI,
 FROM dbo.TranslationChunks t
 JOIN dbo.Chapters c ON c.ChapterId = t.ChapterId
 ORDER BY c.ChapterNumber, t.ChunkIndex;
+
+SELECT ChapterNumber, COUNT(*) AS so_doan,
+       SUM(CASE WHEN TargetVI IS NULL OR TargetVI = '' THEN 0 ELSE 1 END) AS co_ban_dich
+FROM dbo.ChapterParagraphs WHERE ChapterNumber IN (104, 105) GROUP BY ChapterNumber;

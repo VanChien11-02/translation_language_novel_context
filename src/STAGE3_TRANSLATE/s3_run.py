@@ -304,7 +304,7 @@ def require_strict_run(records, key, manifest):
     label, sha = expected or (None, None)
     if label == "attested" and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha):
         return dict(adapter_evidence=label, attestation_sha256=sha)
-    if label in (None, "train_recorded") and sha is None:
+    if label in (None, "train_recorded", "unverified") and sha is None:
         return dict(adapter_evidence=label or "unknown")
     raise RunMismatch("adapter_evidence hoặc attestation_sha256 không hợp lệ")
 

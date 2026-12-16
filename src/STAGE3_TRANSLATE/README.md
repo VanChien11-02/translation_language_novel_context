@@ -39,7 +39,7 @@ python s3_merge.py --translated runs/new --pending out --out out/doc
 python s3_compare.py --chapter 91-100 --runs baseline=<thư mục kết quả cũ> --runs voi_rule=<thư mục kết quả mới> --out out/compare
 # 2. Colab / Kaggle (GPU): dịch; chạy lại cùng lệnh nếu bị ngắt
 python s3_translate.py --pending pending_chunks_ch101.jsonl --out translated_chunks_ch101.jsonl \
-    --adapter-dir <adapter> --model qwen3-4b|gemma-3-4b --bundle-manifest <drive_bundle>/manifest.json \
+    --adapter-dir <adapter> --model gemma-4-e4b|gemma-3-4b|qwen3-4b --bundle-manifest <drive_bundle>/manifest.json \
     --adapter-results <adapter>/results.json --train-jsonl <drive_bundle>/train.jsonl --sync-dir <thư mục Drive>
 ```
 
@@ -64,7 +64,7 @@ python s3_translate.py --pending pending_chunks_ch101.jsonl --out translated_chu
 - `chunk_id` chỉ dựa vào nguồn, KHÔNG đổi khi bạn sửa rule / glossary / adapter. Vì vậy mỗi THƯ MỤC KẾT QUẢ có `run_manifest.json`; chạy lại vào thư mục
   đó với adapter / cấu hình / template khác bị DỪNG (liệt kê điểm khác): hãy dịch ra thư mục mới.
 - Mỗi dòng kết quả mang `run_id`, `run_fingerprint`, `source_sha`, `context_hash` và thời điểm ghi `written_at`. Khi cần chọn giữa nhiều run, dùng `--run <id>` và thêm `--run-fingerprint <fp>` nếu ID trùng.
-- Strict yêu cầu manifest pending và metadata adapter gắn với trọng số. Dùng `--compat-override REASON` để dịch thử khi thiếu bằng chứng. Kết quả thử dùng cho compare và merge `--preview`, ghi file `.preview` có lý do. Merge chính thức và import chỉ nhận run strict.
+- Strict yêu cầu manifest pending và metadata tương thích của adapter. Hash trọng số khai báo trong `results.json` là tùy chọn. Dùng `--compat-override REASON` để dịch thử khi thiếu metadata tương thích. Kết quả thử dùng cho compare và merge `--preview`, ghi file `.preview` có lý do. Merge chính thức và import chỉ nhận run strict.
 - Merge chính thức cần cả `--run <id>` và `--run-fingerprint <fp>` khi thư mục kết quả thiếu manifest.
 - Merge và import kiểm tra lại bằng cấu hình QA trong manifest. Nếu run thiếu cấu hình QA, lệnh dùng mặc định và in `qa_config_source: default`.
 - Import luôn đối chiếu `ModelVersionId`, template và base model với DB. Khi thiếu manifest, truyền `--run <id> --run-fingerprint <fp> --model-version-id <id>`. Với manifest, cần truyền model ID nếu kết quả chưa khai báo. Job ghi nguồn định danh khi áp dụng. Hash adapter được so khi có giá trị cùng loại ở cả hai phía.

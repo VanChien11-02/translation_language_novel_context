@@ -32,7 +32,90 @@ Ngay sau khi mở chương thành công, revision 0 loại chương khỏi ngu�
 
 Lệnh thứ hai chạy trên máy train. Thay danh sách chương bằng các chương mới của đợt này. Replay lấy 25% số mẫu cũ còn lại sau lọc kiểu. Trong fixture CPU, export tạo 3 chunk mới (2 có sửa, 1 có sửa nghĩa) và 8 mẫu cũ. Selector lấy 3 mới + 2 replay; với limit 1, export chỉ ghi 1 chunk mới có sửa nghĩa.
 
+### Đọc và sửa bằng Excel (cùng việc với TXT, kể cả chương không có bản người)
+
+Excel chỉ là cách đọc dễ hơn. **Sửa trên Excel là sửa trên TXT**: `s3_review_sync.py` ghi lựa chọn của bạn vào đúng file `_review.txt` rồi sinh lệnh `stage4.py save`. Mọi thứ khác (mốc đọc, cờ, mã lỗi, chốt chương, export, replay) vẫn là của `stage4.py`. Cách này dùng được cho cả chương 250 trở đi: khi không có bản người, cột `Bản người` để trống.
+
+> Đây **không phải** sheet `Review` của `ctx.py review-export` ở phần "Quy trình Excel đã có" bên dưới. Hai file Excel khác nhau, không dùng chung.
+
+**Bước 1 · Mở chương như bình thường.** Chạy `stage4.py open ... --translated <thư mục kết quả dịch>` (xem phần đầu tài liệu).
+
+**Bước 2 · Tạo Excel từ chính run đó** (cần kết nối DB, cùng môi trường với `s3_compare.py`):
+
+```powershell
+python src/STAGE3_TRANSLATE/s3_review_sheet.py --chapter 104-105 `
+  --runs r2=output/ch104-105_r2-gemma-4-e4b-ch1-90-full-v1 `
+  --out output/review/doc_104_105.xlsx
+```
+
+Thêm một lần `--runs r0=<thư mục khác>` để có cột bản máy thứ hai đọc song song. Cột `Ưu tiên` luôn tính từ lần chạy đầu. Sheet `Đọc` liệt kê mọi đoạn (kể cả đoạn thiếu bản người hoặc thiếu bản máy) theo thứ tự chương-đoạn; `Mã` có dạng `104-61`, cùng kiểu số đoạn với TXT. Sheet `Hướng dẫn` ghi công thức `Ưu tiên`; `Tổng quan` và `Thuật ngữ` để xem nhanh. `Ưu tiên` chỉ gợi ý đọc trước (chrF thấp, xưng hô khác bản người, thuật ngữ máy bỏ sót, độ dài lệch), không phải kết luận.
+
+**Bước 3 · Điền bốn cột xanh bên phải:**
+
+| `Quyết định` | Trong TXT | Với `stage4.py save` |
+|---|---|---|
+| giữ bản người | đoạn lấy chữ ở cột `Bản người` | không cờ |
+| giữ bản máy | giữ hoặc trả về bản máy | không cờ |
+| sửa tay | đoạn lấy chữ ở cột `Bản final` (có `Bản final` mà bỏ trống `Quyết định` cũng tính là sửa tay) | không cờ |
+| cần rule/glossary | không đổi chữ | `--flag` |
+| bỏ qua / trống | không làm gì | không làm gì |
+
+`Loại lỗi` (`pronoun`, `terminology`, `missing`, `style`, `meaning`, `other`) thành `--error đoạn=mã` cho mọi dòng có điền. Cách ánh xạ cờ này suy ra từ `stage4.py`; `review_store.py` chưa được đối chiếu kỹ.
+
+**Bước 4 · Đồng bộ vào TXT và lưu:**
+
+```powershell
+# chỉ xem: in số đoạn sẽ đổi, xung đột, lỗi nhập liệu và lệnh save
+python src/REVIEW_TRANSLATION/s3_review_sync.py --xlsx output/review/doc_104_105.xlsx --chapter 104 --workspace output/review/blue-archive
+
+# ghi vào TXT (có bản sao .bak) và chạy luôn stage4.py save
+python src/REVIEW_TRANSLATION/s3_review_sync.py --xlsx output/review/doc_104_105.xlsx --chapter 104 --workspace output/review/blue-archive --upto 61 --apply --run
+
+# chốt chương
+python src/REVIEW_TRANSLATION/s3_review_sync.py --xlsx output/review/doc_104_105.xlsx --chapter 104 --workspace output/review/blue-archive --upto 126 --done --apply --run
+```
+
+Lệnh `save` luôn được in và ghi vào `chuong_N_save_command.txt` cạnh file review. Bạn tự đặt `--upto` (script chỉ gợi ý đoạn cuối của dãy đoạn đã quyết định liên tục từ đầu), vì bạn có thể nhảy sang đoạn `Cao` trước. `--upto`, `--done` và `--force` chỉ dùng khi một chương. Chạy lại sau khi đổi quyết định là an toàn: chỉ ghi phần thay đổi, và khi chương đã từng lưu (revision lớn hơn 0) script thêm `--unflag` cho các đoạn đã quyết định không cần cờ.
+
+**Những chỗ script chủ động chặn** (không ghi gì khi gặp lỗi nhập liệu):
+
+- Bản máy trong Excel khác baseline của Stage 4 (Excel từ run khác). Dùng `--ignore-run-mismatch` chỉ khi chắc chắn.
+- Đoạn mà TXT đã được sửa tay khác cả bản máy lẫn lựa chọn trong Excel: bỏ qua và liệt kê là xung đột. `--force-overwrite` để Excel ghi đè.
+- "giữ bản người" mà `Bản người` trống, "sửa tay" mà `Bản final` trống, quyết định hoặc mã lỗi không nhận ra.
+- Ghi TXT xong được đọc lại bằng chính bộ đọc của Stage 4 để kiểm tra; hai dòng đầu, nhãn `[chương-đoạn]`, dấu `⚠` và `***` giữ nguyên.
+
+Nên sửa `Bản final` thay vì sửa cột `Bản người`, để còn giữ nguyên mốc so sánh. Sửa trên Excel rồi sửa tiếp trên TXT cũng được, miễn là cùng đoạn đó thì lần đồng bộ sau sẽ báo xung đột thay vì ghi đè.
+
+#### Gắn bản dịch người vào DB (chỉ cho chương có bản người)
+
+Chương nhập bằng `s3_ingest.py` chỉ có tiếng Anh, nên cột `TargetVI` trống và `s3_compare.py`, cột `Bản người` đều rỗng. Điền bản người bằng:
+
+```powershell
+# chạy thử (mặc định, không lưu); csv cho thấy đoạn nào bị bỏ vì căn thấp hoặc bị gộp
+python src/STAGE3_TRANSLATE/s3_attach_gold.py --vi <file_vi.txt> --chapters 104-105 --csv output/attach_104_105.csv
+python src/STAGE3_TRANSLATE/s3_attach_gold.py --vi <file_vi.txt> --chapters 104-105 --apply
+# gỡ lại khi so xong (từ chối nếu chương có đoạn đã xác nhận nhãn)
+python src/STAGE3_TRANSLATE/s3_attach_gold.py --chapters 104-105 --detach --apply
+```
+
+Script chỉ `UPDATE TargetVI` của đoạn đang trống; không đụng `SourceEN`, số đoạn, nhãn, `Flags`, trạng thái chương. Chương có rủi ro căn đoạn trên 15% bị bỏ qua; cặp căn độ tin cậy thấp và đoạn bị gộp không được điền (`--include-low` để điền cả cặp thấp). Đoạn thiếu bản người làm chunk chứa nó bị loại khi export, nên nên điền tay các đoạn thiếu nếu muốn giữ chunk. **Cảnh báo:** đoạn chưa xác nhận nhãn mà có `TargetVI` sẽ được `step12_export.py` đưa vào train kiểu unlabeled. Chương dùng làm tập kiểm tra phải nằm trong `--val` khi export, hoặc phải `--detach` trước khi export.
+
+#### Kế hoạch theo khối chương đang dùng (91–250)
+
+Model chính: Gemma 4 E4B, train với `scope=chapter`. Tiếp tục từ adapter ch.1–90; chu kỳ 20 hoặc 50 chương.
+
+1. Chọn vài chương cố định trong 91–250 làm val, không bao giờ train. Dùng đúng cùng `--val` và cùng bundle khi so các adapter.
+2. Mỗi khối: dịch bằng adapter hiện tại, so với bản người (`s3_compare.py`) hoặc đọc bằng Excel ở trên, ghi lại lỗi hay gặp; **sau đó mới** train khối đó. Như vậy mỗi lần đo là dữ liệu chưa thấy.
+3. Dữ liệu train của khối là bản đã biên tập (bản người sau khi bạn sửa, hoặc bản máy đã sửa ở chương không có bản người).
+4. Chỉ đặt `IsActive` cho adapter mới khi đạt trên val cố định, theo cổng ở mục 11.
+
+Các lệnh `compare_models.py` ở phần "Xuất dữ liệu TXT" ghi `--model qwen3-4b`. Với Gemma 4 E4B, đổi `--model`, `--init-adapter` và `--rank` cho khớp adapter ch.1–90; tên preset Gemma 4 E4B trong `model_adapter.py` cần kiểm tra lại (chưa xác nhận ở đây).
+
+**Đã kiểm chứng:** `s3_review_sheet.py` (4 test), `s3_review_sync.py` (9 test) và `s3_attach_gold.py` (6 test) chạy bằng dữ liệu giả. Chưa chạy với SQL Server thật, `stage4.py save` thật hay GPU. `s3_review_sheet.py` nhập `s3_compare.py`, nên cần cùng môi trường với `s3_compare.py` (có `openpyxl`, `quality_checks.py`).
+
 ## Quy trình Excel và luyện lại đã có
+
+> Phần dưới mô tả quy trình Excel của `ctx.py` (`review-export` / `review-import`, sheet `Review`). Nó tách khỏi phần "Đọc và sửa bằng Excel" ở trên, và các lệnh tại đây chưa được chạy lại với Stage 3 strict.
 
 > Tài liệu đọc để hiểu toàn bộ Stage 4. Khớp với template **v2** và các lệnh `review-export`, `review-import`, `train-status`, `compare-models`, `import-model`, `export-train` trong `ctx.py`.
 > Đọc kèm `PROJECT_BLUEPRINT.md` (lộ trình, module) và `STAGE3_NEW_CHAPTER.md` (nơi sinh ra bản nháp và file đọc có số đoạn).

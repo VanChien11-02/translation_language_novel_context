@@ -20,6 +20,7 @@ import sys
 from dataclasses import asdict
 
 import s3_common as C
+import s3_rag as RAG
 
 import para_mode as PM
 import prompt_template as PT
@@ -41,7 +42,7 @@ def apply_pronoun_config(cfg_dict):
     return S10.DEFAULT
 
 
-def build_pending_records(w, chapter, use_examples=True, max_paras=S7.MAX_PARAS, max_chars=S7.MAX_CHARS):
+def build_pending_records(w, chapter, use_examples=True, max_paras=S7.MAX_PARAS, max_chars=S7.MAX_CHARS, policy=None):
     """w: thế giới nạp bởi step9.load_world (hoặc bản giả khi test). Trả về danh sách bản ghi chờ dịch của chương.
     Bản ghi có cùng dạng với một dòng val.jsonl của Stage 1 nhưng KHÔNG có 'target', 'prev' luôn là None."""
     if chapter not in w["paras"] or not w["paras"][chapter]:
@@ -52,13 +53,33 @@ def build_pending_records(w, chapter, use_examples=True, max_paras=S7.MAX_PARAS,
     if errs:
         raise ValueError("chia chunk lỗi: " + "; ".join(errs))
     out = []
+    usage = RAG.ExampleUsage()
+    ex_pol = (policy or {}).get("examples")
     for idx, chunk in enumerate(chunks):
         scope_text = S12.chapter_scope_text(w, chunk, "chapter")
-        msgs, ctx, extra = S11.render_full(w, chunk, labeled=False, with_target=False, scope_text=scope_text,
-                                           use_prev=False, use_examples=use_examples)
+        custom_ex = bool(policy) and use_examples and ex_pol is not None
+        ctx_scope = ((policy or {}).get("context") or {}).get("scope", "chapter")
+        ctx_text = {"chapter": scope_text, "chunk": "", "prev": _prev_text(w, chapter, chunk)}[ctx_scope]
+        msgs, ctx, extra = S11.render_full(w, chunk, labeled=False, with_target=False, scope_text=ctx_text,
+                                           use_prev=False, use_examples=use_examples and not custom_ex)
+        if ctx_scope != "chapter" and use_examples and not custom_ex:      # chỉ thu hẹp nhân vật/rule; giữ examples như baseline
+            extra = dict(extra, examples=S11.render_full(w, chunk, labeled=False, with_target=False, scope_text=scope_text,
+                                                         use_prev=False, use_examples=True)[2]["examples"])
+        if ctx_scope != "chapter":
+            rag_changes_ctx = {"context_scope": ctx_scope}
+        else:
+            rag_changes_ctx = {}
         prec = S10.para_records_unlabeled(chunk, w)
+        rag_changes = dict(rag_changes_ctx)
+        if custom_ex:                                                      # chọn examples theo policy (phạm vi riêng, spread)
+            ex_scope = {"chapter": scope_text, "chunk": "", "prev": _prev_text(w, chapter, chunk)}[ex_pol.get("scope", "chapter")]
+            picked = RAG.pick_examples(w, chunk, ex_scope, ex_pol, usage, S11.earlier, S10.present_characters)
+            extra = dict(extra, examples=picked)
+            rag_changes["examples"] = [(e["chapter"], e["para"]) for e in picked]
+        if policy:
+            rag_changes.update(RAG.apply_context_policy(ctx, "\n".join(p["source"] for p in chunk), policy))
         ex = S11.as_examples(extra["examples"])
-        assert msgs[1]["content"] == PT.render_user(ctx, prec, None, ex), "prompt dựng khác template"
+        assert msgs[1]["content"] == PT.render_user(ctx, prec, None, ex) or policy, "prompt dựng khác template"
         src_hash = S12.sha("\n".join(p["source"] for p in chunk))
         first, last = chunk[0]["para"], chunk[-1]["para"]
         rec = {"template_version": PT.TEMPLATE_VERSION, "chapter": chapter, "chunk_index": idx,
@@ -69,10 +90,18 @@ def build_pending_records(w, chapter, use_examples=True, max_paras=S7.MAX_PARAS,
         rec["chunk_id"] = C.make_chunk_id(chapter, first, rec["para_end"], src_hash)
         rec["context_hash"] = S12.sha(json.dumps({"c": ctx, "p": prec, "pv": None, "ex": ex, "v": PT.TEMPLATE_VERSION},
                                                  sort_keys=True, ensure_ascii=False))
+        if rag_changes:
+            rec["rag_trace"] = rag_changes                                  # chỉ để truy vết; không vào prompt, không vào context_hash
         out.append(rec)
     ids = [r["chunk_id"] for r in out]
     assert len(set(ids)) == len(ids), "chunk_id bị trùng"
     return out
+
+
+def _prev_text(w, chapter, chunk):
+    """Văn bản EN của đoạn ngay trước chunk (cho examples.scope = 'prev'), không vắt qua đầu chương."""
+    a = chunk[0]["para"]
+    return "\n".join(p["source"] for p in w["paras"][chapter] if a - 14 <= p["para"] < a)
 
 
 def build_title_record(w, chapter, title_en):
@@ -122,7 +151,7 @@ def parse_chapter_spec(spec):
     return sorted(set(out))
 
 
-def export_chapters(w, chapters, out_dir, bundle_manifest, use_examples=True, titles=None, with_titles=True):
+def export_chapters(w, chapters, out_dir, bundle_manifest, use_examples=True, titles=None, with_titles=True, policy=None):
     """Dựng và ghi gói chờ dịch cho từng chương (mỗi chương một cặp pending_chunks_chN.jsonl + manifest_pending_chN.json; nếu có tiêu đề EN
     và with_titles thì thêm pending_titles_chN.jsonl để model dịch tiêu đề cùng lượt).
     Chương chưa có trong DB thì bỏ qua và báo lại, không làm hỏng các chương khác.
@@ -132,12 +161,12 @@ def export_chapters(w, chapters, out_dir, bundle_manifest, use_examples=True, ti
         if not w["paras"].get(ch):
             missing.append(ch)
             continue
-        recs = build_pending_records(w, ch, use_examples=use_examples)
+        recs = build_pending_records(w, ch, use_examples=use_examples, policy=policy)
         warns = preflight(recs)
         title_path = None
         if with_titles and (titles or {}).get(ch):
             title_path = write_title(out_dir, ch, build_title_record(w, ch, titles[ch]))
-        path, _ = write_pending(out_dir, recs, ch, bundle_manifest, warns, use_examples, (titles or {}).get(ch), title_path=title_path)
+        path, _ = write_pending(out_dir, recs, ch, bundle_manifest, warns, use_examples, (titles or {}).get(ch), title_path=title_path, policy=policy)
         written.append((ch, path, len(recs), warns, title_path))
     return written, missing
 
@@ -168,7 +197,7 @@ def load_titles(cur, book_id, chapters):
         return {}
 
 
-def write_pending(out_dir, records, chapter, bundle_manifest, warnings, use_examples, title_en=None, *, title_path=None):
+def write_pending(out_dir, records, chapter, bundle_manifest, warnings, use_examples, title_en=None, *, title_path=None, policy=None):
     """Ghi pending_chunks_ch<N>.jsonl và manifest_pending_ch<N>.json vào out_dir. Trả về (đường dẫn jsonl, manifest)."""
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"pending_chunks_ch{chapter}.jsonl")
@@ -183,6 +212,9 @@ def write_pending(out_dir, records, chapter, bundle_manifest, warnings, use_exam
            "title_file": os.path.basename(title_path) if title_path else None,
            "title_sha256": C.sha256_file(title_path) if title_path else None,
            "title_en": title_en, "warnings": warnings, "created_at": C.utcnow()}
+    if policy:                                                           # biến thể RAG: ghi policy để truy vết và để digest pending khác baseline
+        man["rag_policy"] = policy
+        man["rag_policy_sha256"] = C.sha256_text(json.dumps(policy, sort_keys=True, ensure_ascii=False))
     mpath = os.path.join(out_dir, f"manifest_pending_ch{chapter}.json")
     with open(mpath, "w", encoding="utf-8") as f:
         json.dump(man, f, ensure_ascii=False, indent=2)
@@ -197,6 +229,7 @@ def main(argv=None):
     ap.add_argument("--out", default="out")
     ap.add_argument("--no-examples", action="store_true", help="không đưa <examples> vào prompt")
     ap.add_argument("--no-title", action="store_true", help="không xuất tiêu đề chương để model dịch")
+    ap.add_argument("--rag-policy", help="JSON chính sách RAG (xem s3_rag.py): examples theo phạm vi, glossary theo người nói, bỏ rule. Không có = như cũ")
     args = ap.parse_args(argv)
     try:
         chapters = parse_chapter_spec(args.chapter)
@@ -219,7 +252,8 @@ def main(argv=None):
         conn.close()
     for x in compat_warns:
         print("CẢNH BÁO:", x)
-    written, missing = export_chapters(w, chapters, args.out, bman, not args.no_examples, titles, not args.no_title)
+    policy = RAG.load_policy(args.rag_policy) if args.rag_policy else None
+    written, missing = export_chapters(w, chapters, args.out, bman, not args.no_examples, titles, not args.no_title, policy)
     for ch, path, n, warns, title_path in written:
         print(f"chương {ch}: {n} chunk -> {path}")
         print("  tiêu đề: " + (f"{titles[ch]!r} -> {title_path}" if title_path else "KHÔNG xuất (chưa có tiêu đề EN trong DB: dùng s3_ingest.py --titles-only, hoặc đã --no-title)"))

@@ -10,13 +10,13 @@ Hỗ trợ cả hai chiều:
 
 Ví dụ (chạy trên một dòng để dùng được ở cả PowerShell và CMD):
   # Đẩy một thư mục cụ thể lên Drive/prepare
-  python s3_sync.py --package out_ch92_100 --is_folder 1 --src E:\\app\\translation_language_novel_context\\data\\out --target "G:\\My Drive\\Colab_Notebooks\\AI_translation\\prepare"
+  python s3_sync.py --package out_ch_104_105_r2 --is_folder 1 --src data\\out --target prepare
 
   # Đẩy file đơn lẻ lên Drive (dùng đường dẫn tương đối theo gốc mặc định)
   python s3_sync.py --package pending_chunks_ch91.jsonl --is_folder 0 --src data\\out --target prepare
 
   # Kéo kết quả từ Drive về local (chiều ngược lại)
-  python s3_sync.py --reverse --package runs --is_folder 1 --target output
+  python s3_sync.py --reverse --package runs/ch104-105_r2-gemma-4-e4b-ch1-90-full-v1 --is_folder 1 --target output
 
   # Xem trước các thao tác mà không ghi thật
   python s3_sync.py --package STAGE3_TRANSLATE --src src --dry-run

@@ -127,6 +127,16 @@ class FakeInputs(dict):
 
 
 class FakeTokForGen(FakeQwen):
+    VOCAB = {"a": 0, "khắt": 1, "刻": 2, "诅咒": 3, "，": 4, "好": 5, "ắ": 6, "Ġthầy": 7, "▁": 8, "한": 9, "ぁ": 10}
+
+    def get_vocab(self):
+        return dict(self.VOCAB)
+
+    def convert_tokens_to_string(self, toks):
+        if toks == ["BAD"]:
+            raise ValueError("token đặc biệt")
+        return "".join(toks)
+
     def __call__(self, text, return_tensors=None, add_special_tokens=False):
         class T(list):
             shape = (1, len(text.split()))
@@ -202,6 +212,23 @@ class Evaluate(unittest.TestCase):
         summ, _ = MA.evaluate(m, FakeTokForGen(), [r], TU, PT, n=1)
         self.assertEqual(summ["para_ok_rate"], 1.0)
 
+    def test_cjk_token_ids_only_ban_real_cjk(self):
+        MA._BAN_CACHE.clear()
+        tok = FakeTokForGen()
+        self.assertEqual(MA.cjk_token_ids(tok), [2, 3, 4, 5, 9, 10])      # chữ Hán, dấu câu toàn góc, Hàn, kana; không đụng tiếng Việt
+        tok.VOCAB = dict(tok.VOCAB, BAD=11)
+        MA._BAN_CACHE.clear()
+        self.assertEqual(MA.cjk_token_ids(tok), [2, 3, 4, 5, 9, 10])      # token không giải mã được thì bỏ qua, không lỗi
+
+    def test_ban_cjk_passes_suppress_tokens_only_when_requested(self):
+        r = recs()[0]
+        m = FakeModel(PT.render_target(r["paras"], r["target"]))
+        MA._BAN_CACHE.clear()
+        MA.evaluate(m, FakeTokForGen(), [r], TU, PT, n=1)
+        self.assertNotIn("suppress_tokens", m.kw)
+        MA.evaluate(m, FakeTokForGen(), [r], TU, PT, n=1, ban_cjk=True)
+        self.assertEqual(m.kw["suppress_tokens"], [2, 3, 4, 5, 9, 10])
+
     def test_greedy_and_extra_options(self):
         kw, _ = self.run_eval(greedy=True, repetition_penalty=1.1, no_repeat_ngram_size=6)
         self.assertFalse(kw["do_sample"])
@@ -276,6 +303,112 @@ class GenWarning(unittest.TestCase):
         MA.silence_generation_length_warning()
         MA.silence_generation_length_warning()
         self.assertEqual(logging.getLogger("transformers").filters.count(MA._GEN_FILTER), 1)
+
+
+class Ids:
+    """input_ids giả nhớ lại các prompt để model giả biết đang dịch chunk nào."""
+    def __init__(self, texts):
+        self.texts = texts
+        self.shape = (len(texts), max(len(x.split()) for x in texts))
+
+    def __len__(self):
+        return len(self.texts[0].split())
+
+
+class FakeBatchTok(FakeTokForGen):
+    padding_side = "right"
+    pad_token = None
+    eos_token = "<eos>"
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, text, return_tensors=None, add_special_tokens=False, padding=False):
+        texts = text if isinstance(text, list) else [text]
+        self.calls.append((len(texts), self.padding_side, self.pad_token))
+        return FakeInputs(input_ids=Ids(texts))
+
+
+class FakeBatchModel:
+    device = "cpu"
+
+    def __init__(self, gold_by_prompt):
+        self.gold, self.calls = gold_by_prompt, []
+
+    def generate(self, **kw):
+        ids = kw["input_ids"]
+        self.calls.append((ids.shape[0], kw["max_new_tokens"], ids.texts))
+        return [[0] * ids.shape[1] + [self.gold[t]] for t in ids.texts]
+
+
+class BatchEval(unittest.TestCase):
+    def setUp(self):
+        self._saved = (PT.build_prompt_text, PT.build_train_text, TU.THINK_EMPTY, TU.check_masking)
+        MA.install(PT, TU, "qwen3")
+        self.recs = recs()[:5]
+        tok = FakeBatchTok()
+        self.gold = {PT.build_prompt_text(tok, r["context"], r["paras"], r["prev"], r["examples"]): PT.render_target(r["paras"], r["target"])
+                     for r in self.recs}
+
+    def tearDown(self):
+        PT.build_prompt_text, PT.build_train_text, TU.THINK_EMPTY, TU.check_masking = self._saved
+
+    def test_batched_results_keep_original_order_and_restore_tokenizer(self):
+        tok, model = FakeBatchTok(), None
+        model = FakeBatchModel(self.gold)
+        summ, res = MA.evaluate(model, tok, self.recs, TU, PT, batch_size=3, progress_every=0)
+        self.assertEqual([r["para_start"] for r in res], [r["para_start"] for r in self.recs])
+        self.assertEqual(summ["para_ok_rate"], 1.0)                       # mỗi chunk nhận đúng bản dịch của chính nó
+        self.assertEqual([c[0] for c in model.calls], [3, 2])             # 5 chunk, lô 3 -> 2 lần gọi generate
+        batch_tok_calls = [c for c in tok.calls if c[0] > 1]
+        self.assertTrue(all(side == "left" and pad == "<eos>" for _, side, pad in batch_tok_calls))
+        self.assertEqual((tok.padding_side, tok.pad_token), ("right", None))   # đã khôi phục
+
+    def test_batch_size_1_is_unchanged_one_call_per_chunk(self):
+        model = FakeBatchModel(self.gold)
+        MA.evaluate(model, FakeBatchTok(), self.recs, TU, PT, batch_size=1, progress_every=0)
+        self.assertEqual([c[0] for c in model.calls], [1] * 5)
+
+    def test_batch_max_new_tokens_follows_longest_gold_in_batch(self):
+        tok = FakeBatchTok()
+        model = FakeBatchModel(self.gold)
+        MA.evaluate(model, tok, self.recs, TU, PT, batch_size=5, progress_every=0)
+        golds = [len(tok("\n".join(r["target"]))["input_ids"]) for r in self.recs]
+        self.assertEqual(model.calls[0][1], int(max(golds) * 1.5) + 64)
+
+    def test_batches_are_grouped_by_source_length_by_default(self):
+        tok = FakeBatchTok()
+        model = FakeBatchModel(self.gold)
+        MA.evaluate(model, tok, self.recs, TU, PT, batch_size=2, progress_every=0)
+        src_len = {PT.build_prompt_text(tok, r["context"], r["paras"], r["prev"], r["examples"]): sum(len(p["text"]) for p in r["paras"])
+                   for r in self.recs}
+        seen = [src_len[t] for call in model.calls for t in call[2]]
+        self.assertEqual(seen, sorted(seen))                              # nguồn ngắn đến dài
+
+    def test_batch_sort_prompt_option(self):
+        tok = FakeBatchTok()
+        model = FakeBatchModel(self.gold)
+        MA.evaluate(model, tok, self.recs, TU, PT, batch_size=2, progress_every=0, batch_sort="prompt")
+        seen = [len(t) for call in model.calls for t in call[2]]
+        self.assertEqual(seen, sorted(seen))
+
+    def test_step_metrics_present(self):
+        summ, _ = MA.evaluate(FakeBatchModel(self.gold), FakeBatchTok(), self.recs, TU, PT, batch_size=5, progress_every=0)
+        tm = summ["timing"]
+        self.assertGreater(tm["steps"], 0)
+        self.assertGreater(tm["steps_per_s"], 0)
+        self.assertGreater(tm["decode_efficiency"], 0)
+        self.assertEqual(tm["batch_sort"], "source")
+        summ1, _ = MA.evaluate(FakeBatchModel(self.gold), FakeBatchTok(), self.recs, TU, PT, batch_size=1, progress_every=0)
+        self.assertIsNone(summ1["timing"]["batch_sort"])
+
+    def test_timing_fields_and_progress_log(self):
+        logs = []
+        summ, res = MA.evaluate(FakeBatchModel(self.gold), FakeBatchTok(), self.recs, TU, PT, batch_size=2, progress_every=1, log=logs.append)
+        self.assertTrue(all(r["tokens_out"] > 0 and r["seconds"] >= 0 and r["tokens_in"] > 0 for r in res))
+        self.assertEqual((summ["timing"]["chunks"], summ["timing"]["batch_size"]), (5, 2))
+        self.assertEqual(len(logs), 3)                                    # 3 lần generate, log mỗi lần
+        self.assertIn("chunk", logs[0])
 
 
 if __name__ == "__main__":
