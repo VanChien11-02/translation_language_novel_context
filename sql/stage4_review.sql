@@ -21,7 +21,9 @@ BEGIN
         EXEC('ALTER TABLE dbo.ChapterReviewProgress DROP CONSTRAINT ' + @old);
     ALTER TABLE dbo.ChapterReviewProgress ADD CONSTRAINT CK_ChapterReviewProgress_Revision CHECK (Revision >= 0);
 END;
-IF COL_LENGTH('dbo.ChapterReviewProgress','PromptSettings') <> -1
+IF COL_LENGTH('dbo.ChapterReviewProgress','PromptSettings') IS NULL
+    ALTER TABLE dbo.ChapterReviewProgress ADD PromptSettings NVARCHAR(MAX) NULL;
+ELSE IF COL_LENGTH('dbo.ChapterReviewProgress','PromptSettings') <> -1
     ALTER TABLE dbo.ChapterReviewProgress ALTER COLUMN PromptSettings NVARCHAR(MAX) NULL;
 GO
 IF OBJECT_ID('dbo.ChapterReviewParagraphs','U') IS NULL

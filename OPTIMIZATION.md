@@ -112,3 +112,22 @@ Mỗi đợt chỉ thay một nhóm hành vi hoặc đường dẫn. Ghi nhật 
 | Chưa kiểm tra | SQL Server thật, API, Drive, GPU, cài mới môi trường từ đầu và chất lượng bản dịch. Không thay đổi cơ chế train hay dữ liệu trong DB. |
 
 **Phạm vi giữ lại sau khảo sát** · Giữ các test và script tương thích cũ, 4 file data và 2 file input còn được Git theo dõi, cấu hình IDE, bộ dữ liệu, notebook thí nghiệm, tài liệu cục bộ và script tạm. Chưa có đủ căn cứ để xóa. Stage 1 sẽ cần tách đường dẫn máy trong stage1_config.json và xem lại phép đo token với tokenizer của Gemma 4 trước khi tái xuất dữ liệu.
+
+### 2026-12-16 · DB.1 — Kiểm kê trước Stage 1
+
+- Stage 0 đã push ở `384f776`. Truy vấn chỉ đọc phân biệt `ContextTranslate` (105 chương, 19 bảng, 228 cột) với `ContextTranslateDB` (2 chương, 6 bảng). Không sửa DB thứ hai. Thêm kiểm thử hợp đồng SQL trước khi sửa script.
+- Trong 6 bảng rỗng, `CharacterRelationships` chưa có nơi gọi trong mã Python và `ContextFacts` chỉ được đọc có điều kiện ở ctx.py. Hai bảng này không có khóa ngoại trỏ đến. Không xóa dữ liệu hoặc cấu trúc hiện hữu.
+
+### 2026-12-16 · DB.2 — Truy vấn và schema
+
+- `query.sql` và `test_stage_1.sql` kiểm tra schema trong DB được chọn, lọc theo sách, tổng hợp theo chương và trạng thái xác nhận. `audit_usage.sql` kiểm kê metadata và độ phủ cột nullable, chỉ trả số đếm.
+- `vw_ParagraphIssues` gộp bốn phép kiểm tra cấp đoạn bằng CROSS APPLY. Giữ riêng kiểm tra khoảng trống chỉ số. Có thể lấy lại khối CREATE OR ALTER VIEW tại `384f776`.
+- Thêm lựa chọn cài gọn bằng SESSION_CONTEXT cho DB mới, mặc định vẫn cài đầy đủ. Chạy lại chế độ đầy đủ để bổ sung hai bảng tùy chọn. Sửa migration khi bảng duyệt cũ thiếu hẳn PromptSettings. Không xóa cột hoặc bảng đang tồn tại.
+
+### 2026-12-16 · DB.3 — Đối chiếu và áp dụng
+
+- Trên `ContextTranslate` chỉ thay `dbo.vw_ParagraphIssues` trong giao dịch ngày 16/12. Kiểm tra trước commit cho kết quả giống nhau cả 10.385 dòng, kể cả số lần lặp, tên cột, kiểu, độ dài, nullability và collation. STATISTICS IO trên cùng dữ liệu cho thấy `ChapterParagraphs` giảm từ 5 xuống 2 lần quét, 5.469 xuống 1.419 lượt đọc trang logic. Đây là đo truy vấn view, chưa đo tốc độ dịch.
+- Trên schema tạm của DB test, cài gọn 19 bảng, nâng lên 21 bảng, chạy lại và kiểm tra migration khi thiếu PromptSettings. Rollback toàn bộ schema tạm. Chạy trực tiếp ba báo cáo chỉ đọc. Test sql3 đạt 5/5, sql4 đạt 9/9.
+- Cập nhật hướng dẫn schema, dấu vết 14 cột NULL, hai cách cài và cách khôi phục view. DB chính đang có 19 bảng kiểu cũ, thiếu hai bảng Stage 4. Chưa áp migration review trên DB chính. Không sửa dữ liệu người dùng.
+
+- Soát lại từ điển dữ liệu, phân biệt khóa chính ExampleId và khóa duy nhất (BookId, ExampleKey). Các bài kiểm tra offline schema và truy vấn trên SQL Server đều đạt.

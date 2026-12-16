@@ -15,6 +15,21 @@ python src/PREPARE_DATA_TRAIN/steps/step2_check_db.py
 
 Đọc thông báo thiếu bảng hoặc cột trong kết quả. Với máy chủ khác, chỉnh kết nối và dùng chứng chỉ tin cậy. Xem [test SQL](../tests/README.md) để chạy tích hợp trên DB riêng.
 
+## Chọn schema
+
+- Mặc định cài đầy đủ 21 bảng. Hai bảng review đã có trong script đầy đủ. Migration riêng dành cho DB cũ.
+- Với DB mới chỉ chạy workflow hiện tại, đặt biến dưới đây trong cùng phiên SSMS trước khi chạy script đầy đủ. Chế độ gọn không tạo CharacterRelationships và ContextFacts. Các bảng có sẵn giữ nguyên. Xóa giá trị phiên bằng lệnh thứ hai sau khi cài.
+
+```sql
+EXEC sys.sp_set_session_context @key=N'ContextTranslate_Compact', @value=1;
+-- Chạy ContextTranslate_full.sql trong cùng phiên tại đây.
+EXEC sys.sp_set_session_context @key=N'ContextTranslate_Compact', @value=NULL;
+```
+
+Muốn bổ sung hai bảng, dùng chế độ đầy đủ ở phiên mới. Kiểm tra bằng [audit_usage.sql](audit_usage.sql). Báo cáo đầu đọc metadata, phần sau quét các cột nullable để đếm giá trị khác NULL. Chạy lúc tải thấp với DB lớn.
+
+**DB v3 đang hoạt động** · Muốn cập nhật riêng phần chẩn đoán, chọn đúng DB rồi chạy riêng batch `CREATE OR ALTER VIEW dbo.vw_ParagraphIssues` trong script đầy đủ. Không chạy toàn bộ script trên một DB có tên khác vì nó chọn `ContextTranslate`.
+
 ## Dữ liệu đi qua đâu
 
 | Tác vụ | Nguồn | Nơi lưu |
@@ -25,6 +40,6 @@ python src/PREPARE_DATA_TRAIN/steps/step2_check_db.py
 | `s3_import.py` | Pending và run đã dịch | Job, chunk và ngữ cảnh đã dùng |
 | `stage4.py open/save` | Đúng run đã nhập cùng bản hiệu đính | Tiến độ, sửa đổi và trạng thái duyệt |
 
-[Chi tiết schema](DATABASE_SCHEMA_GUIDE.md) · [Truy vấn mẫu](query.sql) · [Kiểm tra Stage 1](test_stage_1.sql). Đọc lệnh `USE` trước khi chạy từng script. `query.sql` đang chọn `ContextTranslateDB`, khác tên mặc định `ContextTranslate`.
+[Chi tiết schema](DATABASE_SCHEMA_GUIDE.md) · [Truy vấn mẫu](query.sql) · [Kiểm tra Stage 1](test_stage_1.sql). Hai báo cáo chạy trong DB đã chọn và từ chối schema cũ thiếu đối tượng cần thiết.
 
 **Cảnh báo mất dữ liệu** · [drop_all.sql](drop_all.sql) xóa bảng và view. Không chạy trong quy trình thiết lập thông thường.

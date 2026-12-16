@@ -1,6 +1,30 @@
-# Tài Liệu Thiết Kế & Chi Tiết Các Bảng Trong Cơ Sở Dữ Liệu `ContextTranslate`
+# ContextTranslate · Chọn bảng và cột theo công việc
 
-Tài liệu này cung cấp mô tả toàn diện về cấu trúc, trách nhiệm, các trường dữ liệu, mối quan hệ và vai trò trong pipeline của toàn bộ **18 bảng nghiệp vụ + 1 bảng siêu dữ liệu, 3 view chẩn đoán và trigger** trong cơ sở dữ liệu `ContextTranslate` (Schema phiên bản `v3-full`).
+**Bắt đầu với 8 bảng của Stage 1.** Sách và đoạn dùng `Books → Chapters → ChapterParagraphs`. Ngữ cảnh dùng `Characters`, `CharacterAliases`, `PronounRules`, `GlossaryTerms` và `ChapterScenes`. Các bảng lưu lần dịch, hiệu đính và tương thích cũ chỉ cần mở khi xử lý công việc tương ứng.
+
+| Việc cần kiểm tra | Mở trước | Cột nên xem |
+| --- | --- | --- |
+| Đã nhập đúng truyện và chương chưa? | `Books`, `Chapters` | BookKey, BookId, ChapterNumber, Title, ChapterStatus |
+| Thiếu hoặc ghép sai đoạn? | `ChapterParagraphs` | ChapterNumber, ParaIndex, SourceEN, TargetVI, IsConfirmed, AlignConf, Flags |
+| Xưng hô sai? | `vw_PronounRulesNamed`, `vw_ChapterParagraphs` | Speaker, Listener, SceneState, SelfPronoun, AddressPronoun, StartPos, EndPos |
+| Bản dịch máy thuộc lần chạy nào? | `TranslationJobs`, `TranslationChunks`, `ModelVersions` | JobId, LastJobId, ModelVersionId, TemplateVersion, ContextHash, QaFlags |
+| Tại sao prompt khác? | `TranslationContextSnapshots` | SnapshotId, ContextHash, ContextJson |
+| Chương đã đọc tới đâu? | `ChapterReviewProgress` | ReadUpto, ReviewStatus, Revision, RunId, RunFingerprint |
+
+[Truy vấn vận hành](query.sql) · [Chẩn đoán Stage 1](test_stage_1.sql) · [Kiểm kê bảng và cột](audit_usage.sql) · [Cách cài](README.md)
+
+### Kiểm kê ngày 16/12/2026
+
+Bản đầy đủ trong Git có **21 bảng**, 3 view và 1 trigger. DB `ContextTranslate` trên máy có **19 bảng, 228 cột**, 105 chương và 20.175 đoạn. Nó chưa có hai bảng Stage 4. DB `ContextTranslateDB` chỉ có 2 chương và thuộc luồng cũ. Đừng dùng tên hai DB thay nhau.
+
+| Nhóm | Quyết định |
+| --- | --- |
+| `CharacterRelationships` và `ContextFacts` | Rỗng, không có FK từ bảng khác trỏ đến. Có thể bỏ qua khi cài gọn, giảm 2 bảng và 25 cột cho DB mới. Bảng thứ nhất không có truy vấn Python trong repo. `ctx.py` chỉ đọc bảng thứ hai khi có. |
+| `StoryEvents` và `StoryEventCharacters` | Rỗng nhưng `ctx.py build-context` còn ghi dữ liệu và `PronounRules.EventId` còn khóa ngoại. Giữ. |
+| `TranslationExamples` và `TranslationCorrections` | Rỗng nhưng `s3_import.py` kiểm tra tham chiếu trước khi thay chunk. `review_store.py` lưu bản sửa. Giữ. |
+| `ChapterReviewProgress` và `ChapterReviewParagraphs` | Cần cho duyệt chương. Cài qua [migration](stage4_review.sql) trên đúng DB nếu chưa có. |
+
+**14 cột đang toàn NULL trong các bảng có dữ liệu** gồm `Books.Genre/AuthorName`, `Chapters.SummaryVI/SourceFileName`, `ChapterParagraphs.Note`, `Characters.Notes`, `GlossaryTerms.FirstSeenChapter`, `ModelVersions.TrainSetHash/TrainExamples`, `PronounRules.EventId` và `ChapterScenes.Location/TimeOfDay/Mood/SummaryVI`. Bốn cột cảnh có lệnh đọc và ghi trong step8 và step9. Các cột còn lại cần đối chiếu ứng dụng khác và lịch sử sử dụng trước khi cân nhắc bỏ. Chạy lại kiểm kê sau mỗi đợt nhập. `Populated` đếm giá trị khác NULL, kể cả chuỗi rỗng.
 
 ---
 
@@ -48,14 +72,19 @@ erDiagram
     ModelVersions ||--o{ TranslationJobs : "thực thi bởi"
     TranslationContextSnapshots ||--o{ TranslationChunks : "gắn snapshot"
     TranslationChunks ||--o{ TranslationCorrections : "lịch sử sửa chunk"
-    TranslationChunks ||--o{ TranslationExamples : "trích xuất mẫu"
+    TranslationChunks o|--o{ TranslationExamples : "mẫu"
+    Chapters ||--o| ChapterReviewProgress : "tiến độ"
+    Chapters ||--o{ ChapterReviewParagraphs : "duyệt"
+    ChapterParagraphs ||--o{ ChapterReviewParagraphs : "đoạn"
+    TranslationCorrections o|--o| ChapterReviewParagraphs : "sửa"
+    ModelVersions ||--o{ ChapterReviewParagraphs : "model"
 ```
 
 ---
 
 ## 3. Phân Nhóm & Chi Tiết Trách Nhiệm Từng Bảng
 
-Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
+Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn được ghi rõ bên dưới.
 
 ---
 
@@ -79,7 +108,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
   * `StyleGuide` (NVARCHAR(MAX)): Quy chuẩn văn phong chung (ngắn gọn $\le 600$ ký tự vì sẽ nằm trong mọi prompt gửi cho LLM).
   * `OriginalLanguage` / `TargetLanguage` (VARCHAR(10)): Ngôn ngữ nguồn (mặc định `'en'`) và ngôn ngữ đích (mặc định `'vi'`).
   * `BookStatus` (VARCHAR(20)): Trạng thái (`'new'`, `'reading'`, `'completed'`, `'paused'`).
-* **Vai trò trong Pipeline**: `core/session.py` dùng `BookKey` để lấy `BookId`; `importers/seeds.py` đồng bộ nội dung `style_guide.txt` vào cột `StyleGuide`.
+* `step3_import_db.py` lấy BookId theo BookKey. `step4_seed_lookup.py` nạp hướng dẫn văn phong.
 
 ---
 
@@ -114,7 +143,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
   * `ThirdPersonPronoun` (NVARCHAR(40)): Đại từ ngôi thứ 3 mà người dẫn truyện dùng để gọi nhân vật này (ví dụ: *"anh"*, *"cô"*, *"hắn"*).
   * `SpeechStyle` (NVARCHAR(500)): Đặc điểm giọng điệu/phong cách nói của nhân vật (ví dụ: *"ngây thơ, hay thêm tiền tố Sensei"*).
   * `ReviewStatus` (VARCHAR(20)): Trạng thái kiểm duyệt (`'suggested'`, `'confirmed'`, `'rejected'`).
-* **Vai trò trong Pipeline**: `importers/seeds.py` nạp từ `characters.csv`. `core/world.py` nạp vào RAM để ráp vào khối `<characters>` trong prompt.
+* `step4_seed_lookup.py` nạp từ CSV. `step9_context.py` dựng ngữ cảnh cho từng đoạn.
 
 ---
 
@@ -129,7 +158,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
 
 ---
 
-#### 6. `dbo.CharacterRelationships`
+#### 6. `dbo.CharacterRelationships` (tùy chọn)
 * **Trách nhiệm**: Lưu trữ mối quan hệ có hướng từ nhân vật A sang nhân vật B theo từng giai đoạn câu chuyện.
 * **Các cột chính**:
   * `RelationshipId` (INT, PK, IDENTITY).
@@ -151,9 +180,9 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
   * `ChapterNumber`, `ParaIndex` (INT): Tọa độ đoạn văn chính xác diễn ra sự kiện.
   * `EventType` (VARCHAR(50)): Loại sự kiện (chủ yếu là `'pronoun_shift'`, ngoài ra có `'betrayal'`, `'curse_removed'`,...).
   * `EventTitle` (NVARCHAR(250)): Tiêu đề sự kiện (ví dụ: *"Arona → Sensei: normal → worried"*).
-  * `AffectsPronouns` (BIT): Đánh dấu sự kiện này **có làm thay đổi cách xưng hô hay không**. Nếu `= 1`, vị trí này trở thành **điểm cắt cứng (hard cut)** khi chia chunk.
+  * `AffectsPronouns` (BIT) đánh dấu mốc đổi cách xưng hô trong luồng ctx.py cũ.
   * `DetectionMethod` (VARCHAR(25)): Phương pháp phát hiện (`'manual'`, `'ai'`, `'label_diff'`).
-* **Vai trò trong Pipeline**: `context/build_pipeline.py` tự động so sánh sự thay đổi cảm xúc của từng cặp nhân vật qua các đoạn văn để sinh tự động các sự kiện này.
+* `src/FINE_TUNE_MODEL/ctx.py` xử lý sự kiện đổi xưng hô. Stage 1 hiện tại sử dụng nhãn và cảnh.
 
 ---
 
@@ -184,7 +213,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
 
 ---
 
-#### 10. `dbo.ContextFacts`
+#### 10. `dbo.ContextFacts` (tùy chọn)
 * **Trách nhiệm**: Lưu trữ các dữ kiện / sự thật cốt truyện có tính thời điểm (ví dụ: bí mật thân phận, trạng thái bị thôi miên, vị trí địa lý đặc biệt) cần đưa vào prompt để AI dịch không bị mâu thuẫn tri thức.
 * **Các cột chính**:
   * `FactId` (BIGINT, PK, IDENTITY).
@@ -205,7 +234,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
   * `Variants` (NVARCHAR(500)): Các dạng viết khác của từ gốc ngăn cách bởi `|` hoặc `;` (ví dụ: *"Shcale; SCHALE"*).
   * `DoNotTranslate` (BIT): Cờ đánh dấu **tuyệt đối không dịch, giữ nguyên gốc tiếng Anh**.
   * `IsApproved`, `IsActive` (BIT): Cờ kích hoạt sử dụng trong prompt.
-* **Vai trò trong Pipeline**: `core/world.py` biên dịch trước thành regex có ranh giới từ để quét nhanh trong văn bản nguồn của từng chunk.
+* `step9_context.py` biên dịch các dạng từ để tìm trong văn bản nguồn.
 
 ---
 
@@ -251,7 +280,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
 * **Trách nhiệm**: Quản lý phiên bản các mô hình ngôn ngữ lớn và LoRA adapter được huấn luyện, lưu vết siêu tham số và kết quả đánh giá.
 * **Các cột chính**:
   * `ModelVersionId` (INT, PK, IDENTITY).
-  * `BaseModel` (NVARCHAR(100)): Mô hình gốc (ví dụ: `'Qwen/Qwen2.5-7B-Instruct'`).
+  * `BaseModel` (NVARCHAR(100)) lưu model gốc của từng adapter. Preset hiện dùng là `gemma-4-e4b`.
   * `AdapterPath` (NVARCHAR(400)): Đường dẫn lưu adapter trên Google Drive / Cloud.
   * `TemplateVersion` (VARCHAR(20)): Phiên bản prompt template tương thích (phải khớp với `prompt_template.py`).
   * `Hyperparams` (NVARCHAR(MAX)): Cấu hình huấn luyện dạng JSON (r, alpha, lr, epochs, max_seq_len...).
@@ -299,7 +328,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
 ---
 
 #### 18. `dbo.TranslationCorrections`
-* **Trách nhiệm**: Ghi nhận toàn bộ lịch sử chỉnh sửa bản dịch của biên tập viên (sửa ở cấp độ cả chunk hoặc cấp độ từng đoạn văn `ParagraphId`), tạo tập dữ liệu DPO/RLHF hoặc phân tích lỗi dịch.
+* `review_store.py` lưu bản sửa hiện hành. Người duyệt có thể cập nhật hoặc hoàn tác bản sửa.
 * **Các cột chính**:
   * `CorrectionId` (BIGINT, PK, IDENTITY).
   * `ChunkId` (INT, NULLable, FK), `ParagraphId` (BIGINT, NULLable, FK).
@@ -314,7 +343,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
 * **Trách nhiệm**: Kho ngữ liệu mẫu (Gold Pairs) chất lượng cao đã qua thẩm định, dùng để nhúng few-shot vào prompt hoặc phục vụ tập huấn luyện chuyên sâu.
 * **Các cột chính**:
   * `ExampleId` (INT, PK, IDENTITY).
-  * `ExampleKey` (CHAR(64), UNIQUE): Mã băm chống nhập trùng ví dụ.
+  * `ExampleKey` (CHAR(64)) duy nhất theo cặp `(BookId, ExampleKey)`.
   * `SpeakerId`, `ListenerId`, `SceneState`: Điều kiện ghép cặp nhân vật và cảm xúc tương ứng.
   * `SourceEN` / `TargetVI` (NVARCHAR(MAX)): Cặp câu chuẩn.
   * `Granularity` (VARCHAR(10)): Độ mịn (`'line'` = từng câu, `'mid'` = đoạn vừa, `'chunk'` = cả phân đoạn).
@@ -322,7 +351,17 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
 
 ---
 
-## 4. Các View Hỗ Trợ & Chẩn Đoán Lỗi
+### NHÓM 6 · TIẾN ĐỘ DUYỆT
+
+#### 20. `dbo.ChapterReviewProgress`
+
+Mỗi ChapterId có một trạng thái hiện tại. RunId, RunFingerprint và BaselineHash nhận dạng bản gốc. ReadUpto, ReviewStatus, Revision và SavedAt theo dõi tiến độ. PromptSettings lưu cấu hình để tái tạo ngữ cảnh.
+
+#### 21. `dbo.ChapterReviewParagraphs`
+
+Gắn ParagraphId với đúng chương, run, baseline và ModelVersionId. Flagged giữ cờ cần xem lại. CorrectionId có thể NULL. Chỉ mục duy nhất có lọc ngăn một bản sửa được liên kết nhiều lần.
+
+## 4. Các view chẩn đoán
 
 ### 1. `dbo.vw_ChapterParagraphs`
 * **Mục đích**: Thay thế các khóa ngoại số (`SpeakerId`, `ListenerId`) bằng tên nhân vật trực quan (`Speaker`, `Listener`), giúp con người dễ dàng đọc và kiểm tra dữ liệu các đoạn văn trong SSMS.
@@ -331,7 +370,7 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
 * **Mục đích**: Hiển thị bảng quy tắc xưng hô `PronounRules` kèm tên nhân vật người nói, người nghe và khoảng tọa độ `[StartPos, EndPos)`.
 
 ### 3. `dbo.vw_ParagraphIssues` (View kiểm soát chất lượng quan trọng nhất)
-* **Mục đích**: Tự động rà soát toàn bộ bảng `ChapterParagraphs` và trả về danh sách các đoạn có dữ liệu bất thường. **Trước khi chạy lệnh `export-train`, view này bắt buộc phải rỗng**.
+* View trả một dòng cho mỗi cảnh báo, gồm cả chương chưa gán nhãn. Không dùng điều kiện view rỗng để quyết định xuất. Xem `IsConfirmed` trong [báo cáo Stage 1](test_stage_1.sql) và kiểm tra rò dữ liệu bằng `stage1.py export --dry-run`. Ngày kiểm kê có 10.325 dòng thiếu người nói và 60 dòng giữ chỗ ghép, đều chưa xác nhận.
 * **Các lỗi view tự động phát hiện**:
   1. `speech_or_thought_without_speaker`: Đoạn là lời nói hoặc suy nghĩ nhưng thiếu người nói (`SpeakerId IS NULL`).
   2. `chapter_number_mismatch`: Số chương trong bảng đoạn văn lệch với bảng `Chapters`.
@@ -354,18 +393,13 @@ Toàn bộ 19 bảng được chia thành **5 nhóm chức năng logic**:
 
 ---
 
-## 6. Bảng Tra Cứu Tương Tác Giữa Pipeline và Database
+## 6. Mã truy cập dữ liệu theo luồng
 
-| Bảng Cơ Sở Dữ Liệu | Đọc bởi (Consumers) | Ghi/Cập nhật bởi (Producers) |
-|---|---|---|
-| `Books` | `world.py`, `record.py` | `session.py`, `seeds.py` |
-| `Chapters` | `world.py`, `training.py` | `session.py` |
-| `Characters` | `world.py`, `record.py`, `prompt_template.py` | `session.py`, `seeds.py` |
-| `StoryEvents` / `Characters` | `chunking.py`, `world.py` | `build_pipeline.py` |
-| `PronounRules` | `world.py`, `record.py`, `pronoun_gap.py` | `seeds.py` |
-| `ContextFacts` | `world.py`, `record.py` | `seeds.py` |
-| `GlossaryTerms` | `world.py`, `record.py` | `seeds.py` |
-| `ChapterScenes` | `world.py`, `record.py`, `chunking.py` | `build_pipeline.py`, `seeds.py` |
-| `ChapterParagraphs` | `world.py`, `training.py`, `pending.py`, `build_pipeline.py` | `annotations.py` |
-| `TranslationJobs` | Colab Notebooks | `pending.py` |
-| `TranslationContextSnapshots` | Training / Inference Audit | `record.py` (`--record-snapshots`) |
+| Luồng | Module chính | Vai trò |
+| --- | --- | --- |
+| Chuẩn bị | `step3_import_db`, `step4_seed_lookup`, `step5_pronoun_rules`, `step8_scenes`, `step13_ingest` | Nhập chương, đoạn, nhân vật, biệt danh, thuật ngữ, quy tắc và cảnh |
+| Tạo ngữ cảnh | `step9_context.load_world`, `step11_prev_examples`, `step12_export` | Đọc dữ liệu theo BookId, chọn ví dụ từ đoạn và xuất bundle |
+| Huấn luyện | `register_model_version` | Đăng ký ModelVersions |
+| Dịch | `s3_ingest`, `s3_export_pending`, `s3_import` | Nhập nguồn, xuất pending và lưu job, snapshot, chunk sau khi dịch |
+| Duyệt | `stage4`, `review_store` | Mở, lưu, duyệt và truy vấn các đoạn đã chốt |
+| Tương thích cũ | `ctx.py`, `src/database/dao.py` | Tham khảo khi đánh giá bảng ít dùng. Kiểm tra tên DB trước khi chạy |

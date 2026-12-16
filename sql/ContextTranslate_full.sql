@@ -1,7 +1,7 @@
 ﻿-- ============================================================================
 -- Tạo DATABASE (chạy MỘT lần, trong SSMS / sqlcmd, kết nối vào master).
 -- Collation Vietnamese_CI_AS: không phân biệt hoa/thường nhưng PHÂN BIỆT dấu (em ≠ êm), sắp xếp theo tiếng Việt.
--- Nếu đã có DB: bỏ qua file này và chạy thẳng 020_schema_full_v3.sql trong DB đó.
+-- Chế độ gọn cho DB mới: đặt SESSION_CONTEXT theo hướng dẫn trong sql/README.md.
 -- ============================================================================
 IF DB_ID(N'ContextTranslate') IS NULL
     CREATE DATABASE ContextTranslate COLLATE Vietnamese_CI_AS;
@@ -11,10 +11,10 @@ USE ContextTranslate;
 GO
 
 -- ============================================================================
--- ContextTranslate - SCHEMA ĐẦY ĐỦ v3 (tạo mới từ đầu). 18 bảng nghiệp vụ (+ SchemaInfo) + 3 view + 1 trigger.
+-- ContextTranslate - SCHEMA ĐẦY ĐỦ v3 (tạo mới từ đầu). 21 bảng gồm SchemaInfo và Stage 4, 3 view, 1 trigger.
 --
--- * Chạy trong DATABASE ĐÃ CHỌN (xem 010_create_database.sql). Yêu cầu SQL Server 2016 SP1+.
--- * IDEMPOTENT: bảng/chỉ mục đã tồn tại thì bỏ qua (KHÔNG sửa bảng cũ; muốn nâng cấp DB v2 hãy dùng 001_patch_v3.sql).
+-- * Chạy trong DATABASE ĐÃ CHỌN. Yêu cầu SQL Server 2016 SP1+.
+-- * IDEMPOTENT: bảng/chỉ mục đã tồn tại thì bỏ qua (KHÔNG sửa bảng cũ).
 -- * Quy ước: ReviewStatus ∈ suggested/confirmed/rejected/unknown; End của mọi khoảng KHÔNG bao gồm;
 --   vị trí chuẩn Pos = ChapterNumber*100000 + ParaIndex (đoạn văn 1-based trong bản gốc đã làm sạch).
 -- * Cùng-BookId được ép bằng khoá ngoại ghép (CharacterId, BookId) / (ChapterId, BookId) / (EventId, BookId).
@@ -126,6 +126,7 @@ GO
 -- 5. CharacterRelationships  (A -> B, có hướng, có khoảng hiệu lực)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.CharacterRelationships','U') IS NULL
+   AND ISNULL(TRY_CONVERT(bit,SESSION_CONTEXT(N'ContextTranslate_Compact')),0)=0
 CREATE TABLE dbo.CharacterRelationships (
     RelationshipId   INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CharacterRelationships PRIMARY KEY,
     BookId           INT NOT NULL,
@@ -271,6 +272,7 @@ GO
 -- 9. ContextFacts  (sự thật có hiệu lực theo thời gian)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.ContextFacts','U') IS NULL
+   AND ISNULL(TRY_CONVERT(bit,SESSION_CONTEXT(N'ContextTranslate_Compact')),0)=0
 CREATE TABLE dbo.ContextFacts (
     FactId       BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ContextFacts PRIMARY KEY,
     BookId       INT NOT NULL,
@@ -535,27 +537,23 @@ FROM dbo.PronounRules r
 JOIN dbo.Characters s ON s.CharacterId = r.SpeakerId
 LEFT JOIN dbo.Characters l ON l.CharacterId = r.ListenerId;
 GO
--- Mỗi dòng là một vấn đề cần xử lý TRƯỚC khi export-train (rỗng = sạch)
+-- QA diagnostics. Unlabeled rows can legitimately have no speaker.
 CREATE OR ALTER VIEW dbo.vw_ParagraphIssues AS
-SELECT p.BookId, p.ChapterNumber, p.ParaIndex, CAST('speech_or_thought_without_speaker' AS VARCHAR(40)) AS Issue
-FROM dbo.ChapterParagraphs p
-WHERE p.Mode IN ('speech','thought') AND p.SpeakerId IS NULL
-UNION ALL
-SELECT p.BookId, p.ChapterNumber, p.ParaIndex, 'chapter_number_mismatch'
-FROM dbo.ChapterParagraphs p
-JOIN dbo.Chapters c ON c.ChapterId = p.ChapterId
-WHERE c.ChapterNumber <> p.ChapterNumber
-UNION ALL
-SELECT p.BookId, p.ChapterNumber, p.ParaIndex, 'confirmed_without_target'
-FROM dbo.ChapterParagraphs p
-WHERE p.IsConfirmed = 1 AND (p.TargetVI IS NULL OR LTRIM(RTRIM(p.TargetVI)) = N'')
-UNION ALL
-SELECT p.BookId, p.ChapterNumber, p.ParaIndex, 'merged_target_placeholder'
-FROM dbo.ChapterParagraphs p
-WHERE p.TargetVI LIKE N'(gộp%'
+SELECT p.BookId, p.ChapterNumber, p.ParaIndex, v.Issue
+FROM dbo.ChapterParagraphs AS p
+LEFT JOIN dbo.Chapters AS c ON c.ChapterId = p.ChapterId
+CROSS APPLY (VALUES
+    (CAST(CASE WHEN p.Mode IN ('speech','thought') AND p.SpeakerId IS NULL
+               THEN 'speech_or_thought_without_speaker' END AS VARCHAR(40))),
+    (CASE WHEN c.ChapterNumber <> p.ChapterNumber THEN 'chapter_number_mismatch' END),
+    (CASE WHEN p.IsConfirmed = 1 AND (p.TargetVI IS NULL OR LTRIM(RTRIM(p.TargetVI)) = N'')
+          THEN 'confirmed_without_target' END),
+    (CASE WHEN p.TargetVI LIKE N'(gộp%' THEN 'merged_target_placeholder' END)
+) AS v(Issue)
+WHERE v.Issue IS NOT NULL
 UNION ALL
 SELECT p.BookId, p.ChapterNumber, NULL, 'para_index_gap'
-FROM dbo.ChapterParagraphs p
+FROM dbo.ChapterParagraphs AS p
 GROUP BY p.BookId, p.ChapterNumber
 HAVING MAX(p.ParaIndex) <> COUNT(*);
 GO
@@ -568,7 +566,7 @@ IF NOT EXISTS (SELECT 1 FROM dbo.Books WHERE BookKey = N'blue-archive')
     VALUES (N'blue-archive', N'Blue Archive: Nơi Mọi Thù Hận Bắt Đầu', N'', SYSUTCDATETIME());
 GO
 IF NOT EXISTS (SELECT 1 FROM dbo.SchemaInfo WHERE SchemaVersion = 'v3-full')
-    INSERT INTO dbo.SchemaInfo (SchemaVersion, Notes) VALUES ('v3-full', N'18 bảng, tạo từ đầu');
+    INSERT INTO dbo.SchemaInfo (SchemaVersion, Notes) VALUES ('v3-full', N'Schema v3. Kiểm tra sys.tables để biết các module đã cài.');
 GO
 
 -- Stage 4 tracks a chapter's current review and owns only linked corrections.
@@ -594,7 +592,9 @@ BEGIN
         EXEC('ALTER TABLE dbo.ChapterReviewProgress DROP CONSTRAINT ' + @old);
     ALTER TABLE dbo.ChapterReviewProgress ADD CONSTRAINT CK_ChapterReviewProgress_Revision CHECK (Revision >= 0);
 END;
-IF COL_LENGTH('dbo.ChapterReviewProgress','PromptSettings') <> -1
+IF COL_LENGTH('dbo.ChapterReviewProgress','PromptSettings') IS NULL
+    ALTER TABLE dbo.ChapterReviewProgress ADD PromptSettings NVARCHAR(MAX) NULL;
+ELSE IF COL_LENGTH('dbo.ChapterReviewProgress','PromptSettings') <> -1
     ALTER TABLE dbo.ChapterReviewProgress ALTER COLUMN PromptSettings NVARCHAR(MAX) NULL;
 GO
 IF OBJECT_ID('dbo.ChapterReviewParagraphs','U') IS NULL
