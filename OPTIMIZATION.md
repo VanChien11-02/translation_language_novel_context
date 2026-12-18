@@ -24,7 +24,7 @@ Máy local chạy `s3_ingest` → `s3_report` → bổ sung quy tắc nếu cầ
 | --- | --- | --- |
 | 0 · Hướng dẫn và test (đã triển khai) | Sửa [README gốc](README.md) và [hướng dẫn SQL](sql/README.md). Cả 8 tên file trong mục Local Repo đều thiếu ở mốc gốc. Hướng dẫn SQL còn trỏ đến `src/PREPARE_DATA_TRAIN/ctx.py`. Phân biệt test offline, test cần dữ liệu và test SQL. | Các đường dẫn chính tồn tại. Từ thư mục gốc chạy được một lệnh kiểm tra offline, báo rõ phần cần cấu hình. Xử lý riêng lỗi khóa Excel và import cũ trước khi di chuyển file. |
 | 1 · Chuẩn bị | Tách rõ hướng dẫn cho dữ liệu có nhãn và chưa gán nhãn. Giữ `stage1.py` làm điểm vào cho prepare/export. Chuẩn hóa import trong `steps/`. | Cùng dữ liệu mẫu cho cùng số đoạn, phân chia train/val và nội dung gói xuất. Test chạy được mà không phải tự thêm `steps` vào đường dẫn. |
-| 2 · Huấn luyện | Phân định notebook, công cụ đánh giá và mã dùng chung. Lập bảng lệnh cũ của [ctx.py](src/FINE_TUNE_MODEL/ctx.py) với lệnh thay thế và nơi còn gọi. | Chạy lại test adapter với cùng bundle. Kiểm tra gói Kaggle độc lập và hash template trước khi bỏ bản sao. |
+| 2 · Huấn luyện | [Đề xuất Stage 2](#stage-2--đề-xuất-tối-ưu-gemma-4-e4b). Phân định notebook, công cụ đánh giá và mã dùng chung. Kiểm kê lệnh cũ của [ctx.py](src/FINE_TUNE_MODEL/ctx.py). | Chạy lại test adapter với cùng bundle. Kiểm tra gói Kaggle độc lập và hash template trước khi bỏ bản sao. |
 | 3 · Dịch | Tách phần hướng dẫn vận hành local, GPU và xử lý kết quả. Rà các đường dẫn Stage 1 và 2 được thêm trong [s3_common.py](src/STAGE3_TRANSLATE/s3_common.py). | Phát lại một chương mẫu cho cùng thứ tự đoạn, hash ngữ cảnh, định danh run và kết quả merge. Kiểm tra resume và import lặp. |
 | 4 · Duyệt | Gom hướng dẫn Excel, TXT và SQL. Làm rõ nơi tạo sheet, nơi đọc sheet, nơi lưu tiến độ. | Mở lại đúng run sau khi lưu dở, chốt được chương, từ chối dữ liệu sai run. Kiểm tra SQL trên DB thử nghiệm. |
 | 5 · Toàn repo | Rà `sql/`, `tests/`, `images/`, tài liệu, notebook, cấu hình, dữ liệu mẫu và file sinh ra. Đối chiếu [sơ đồ tổng thể](images/kien_truc_project.png) với lệnh đã kiểm chứng. | Có danh sách giữ, chuyển, sinh lại hoặc bỏ kèm căn cứ. Kiểm tra từ bản checkout sạch trước khi bỏ đường dẫn cũ. |
@@ -448,3 +448,42 @@ Tạo `experiments/gemma4_context.ipynb` cho Kaggle dùng dataset ZIP cũ. Xác 
 - Sửa liên kết hướng dẫn Stage 1 ở đầu nhật ký. Kiểm tra trực tiếp drive_bundle do người dùng xuất theo phương án A, chọn ví dụ recent. Manifest v2 có 2.959 mẫu train, 76 val và 80 val_labeled. Các mã băm JSONL hợp lệ. Bốn tệp Python đi kèm trùng bản chuẩn trong src/shared và bản Kaggle đang dùng.
 - Chạy 866 kiểm thử offline, gồm 35 trường hợp bỏ qua theo điều kiện môi trường. Cả 90 kiểm thử Stage 2 với bundle thật đều đạt. Các bản sao lệch do sync_shared.py check báo nằm trong checkout tạm hoặc thư mục kết quả lịch sử.
 - Mốc Git gồm mã, kiểm thử và tài liệu Stage 1. Bundle, workbook, seed, bản sửa theo đoạn và bản sao SQL được lưu cục bộ theo quy ước dữ liệu của dự án.
+
+## Stage 2 · Đề xuất tối ưu Gemma-4-E4B
+
+Ngày 18/12/2026 · Đề xuất để duyệt sau [mốc Stage 1](https://github.com/VanChien11-02/translation_language_novel_context/commit/93fd193). Phạm vi đợt khảo sát gồm notebook, lệnh train, cách chọn mẫu, checkpoint và đánh giá. Chưa chạy huấn luyện GPU.
+
+### 2A · Chốt đầu vào trước khi chạy GPU
+
+Bundle người dùng vừa xuất có SHA-256 của manifest là `720738664943befeb9fba48be51e8ecf5afadc3548aa0c71ecc01ad65b0d560c`. Prompt A dùng 36 đoạn gần nhất, trần 32 dòng và ví dụ `recent`. Có 708 mẫu có nhãn và 2.251 mẫu không nhãn. Chạy trực tiếp [bộ chọn dữ liệu](src/FINE_TUNE_MODEL/set_up_kaggle/data_select.py) cho kết quả trước khi lọc theo độ dài như sau.
+
+| Cấu hình | Mẫu train | Chương | Đoạn riêng |
+| --- | ---: | ---: | ---: |
+| Mặc định CLI, chỉ `labeled` | 708 | 9 | 1.973 |
+| Notebook cũ mục 12.1, hai kiểu và `--train-chapters 1-90` | 2.779 | 85 | 15.583 |
+| Đề xuất cho bundle mới, hai kiểu và toàn bộ train trong manifest | 2.959 | 100 | 17.269 |
+
+Ưu tiên sửa hướng dẫn và notebook Gemma. Truyền rõ `--styles labeled,unlabeled`, bỏ bộ lọc chương khi train toàn bộ. Giữ tùy chọn chọn chương cho thí nghiệm. Hiển thị số mẫu trước và sau từng bộ lọc, số đoạn riêng, các chương val, mẫu vượt trần và nguồn của từng module trước khi nạp trọng số. Đối chiếu SHA-256 JSONL, template và mã dùng chung. Lấy số kỳ vọng từ manifest mỗi lần chạy, dùng bảng trên làm mốc hồi quy cho bản này.
+
+### 2B · Một notebook Kaggle cho luồng chính
+
+Notebook hiện có 68 cell, chứa cả thử nghiệm Qwen, Gemma 3, Gemma 4, chấm lại và tải kết quả lên Hub. Đề xuất notebook Gemma-4-E4B riêng với một ô cấu hình, kiểm tra bundle, chạy thử, huấn luyện, đánh giá và lưu kết quả. Chọn chế độ rõ ràng để chạy toàn bộ notebook chỉ thực hiện đúng tác vụ đã chọn. Đường dẫn dữ liệu, thư mục lần chạy và đích Hugging Face lấy từ cấu hình. Chỉ tải lên Hub khi người vận hành chọn.
+
+| Thành phần | Xử lý đề xuất | Cách xác minh |
+| --- | --- | --- |
+| [Notebook lịch sử](src/FINE_TUNE_MODEL/fine-tune-gemma3-and-qwen3.ipynb) và preset cũ | Giữ làm tài liệu đối chiếu. Rà liên kết trước khi chuyển vào thư mục thí nghiệm. | Chạy lại lệnh đánh giá adapter cũ bằng bộ val mới. |
+| [compare_models.py](src/FINE_TUNE_MODEL/set_up_kaggle/compare_models.py) | Giữ CLI, tách chuẩn bị dữ liệu, train và đánh giá thành các hàm có thể kiểm thử riêng. | Cùng tham số tạo cùng tập mẫu, thứ tự, prompt, đích và cách che loss. |
+| [src/shared](src/shared/) và [set_up_kaggle](src/FINE_TUNE_MODEL/set_up_kaggle/) | Dùng bản chuẩn để đóng gói. Kiểm tra bốn tệp Python đi kèm bundle trước khi sao chép. Giới hạn kiểm tra đồng bộ vào các bản đang chạy. | Import được khi đứng ngoài repo. Giữ tương thích đường dẫn của Stage 3 và run_tests.py. |
+| [ctx.py](src/FINE_TUNE_MODEL/ctx.py) | Giữ đường gọi cũ, lập bảng thay thế từng lệnh trước khi di chuyển. | Chuyển và kiểm tra [selftest SQLite](tests/selftest_sqlite.py) lẫn [selftest Stage 4](src/REVIEW_TRANSLATION/selftest_stage4.py) trước khi bỏ lệnh cũ. |
+
+### 2C · Đo hiệu năng và thử khôi phục
+
+1. Đo thời gian dựng text, token hóa, train, dịch val và lưu checkpoint riêng. Hiện `token_stats` và bước lọc mẫu gọi tokenizer hai lượt. Dùng chung kết quả độ dài cho hai bước. Kiểm tra danh sách mẫu, token, thứ tự và phần đích trước và sau thay đổi.
+2. Đề xuất mốc QLoRA Gemma-4-E4B từ base model với rank 8, một epoch, giới hạn 3.072 token, seed 13 và greedy khi đánh giá. Chạy thử 8 bước và 2 mẫu mỗi tập val. Kiểm tra phần tính loss ở cả hai kiểu mẫu, mẫu dài nhất và ký hiệu kết thúc. Ghi token/giây, VRAM đỉnh và số mẫu bị loại.
+3. Dùng lại [resume_utils.py](src/FINE_TUNE_MODEL/set_up_kaggle/resume_utils.py). Thử dừng và tiếp tục cùng cấu hình, kiểm tra số bước và từ chối checkpoint của dữ liệu khác. Gắn từng lần chạy với hash manifest, phiên bản model/tokenizer, tham số và thư mục riêng. Xác minh kết quả eval-only luôn tham chiếu đúng adapter, kể cả khi có tag.
+
+### 2D · Đánh giá trước khi chốt adapter
+
+Lấy 76 mẫu val không nhãn làm phép đo chính. Dùng 80 mẫu có nhãn để tìm nguyên nhân sai vai. Hai tập bao phủ cùng 1.029 đoạn của chương 10, 32, 48, 58, 85. Chấm lại adapter cũ trên cùng val và cùng tham số sinh rồi dùng [paired_compare.py](src/FINE_TUNE_MODEL/set_up_kaggle/paired_compare.py). Đối chiếu thêm chương 106–110 đã dùng trong thí nghiệm trước và nằm ngoài train.
+
+Theo dõi thiếu hoặc thừa đoạn, đổi vai, xưng hô, thuật ngữ, lặp, độ sát nghĩa và tốc độ. Lưu adapter, manifest gốc, cấu hình, results.json và samples.jsonl theo từng lần chạy. Thử `diverse` sau khi có mốc `recent` và giữ nguyên các điều kiện khác. Tỷ lệ lặp ví dụ chỉ đo phân bố dữ liệu. Quyết định chọn adapter dựa trên bản dịch.
