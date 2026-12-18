@@ -16,7 +16,7 @@ _LABELS = {
     "alignment": "Căn đoạn", "character": "Nhân vật", "glossary": "Thuật ngữ",
     "pronoun": "Xưng hô", "validation": "Kiểm tra", "check": "Kiểm tra nguồn",
     "align": "Căn đoạn", "qa": "Kiểm tra chất lượng", "ingest": "Nhập dữ liệu",
-    "suggest": "Gợi ý seed", "prepare": "Nhãn cũ", "run": "Tự động", "replay": "Chạy lại", "export": "Xuất dữ liệu",
+    "audit-seed": "Đối chiếu seed", "suggest": "Gợi ý seed", "prepare": "Nhãn cũ", "run": "Tự động", "replay": "Chạy lại", "export": "Xuất dữ liệu",
 }
 _ORDER = {"ERROR": 0, "REVIEW": 1, "WARNING": 2}
 
@@ -54,7 +54,10 @@ def _issue(issue):
         f'<p lang="{lang}"><b>{lang.upper()}</b> {_text(issue[key])}</p>'
         for lang, key in (("en", "source"), ("vi", "target")) if issue.get(key)
     )
-    if excerpts:
+    if issue.get("seed_check"):
+        excerpts = "".join(f'<p><b>{label}</b> {_text(issue[key])}</p>'
+                           for label, key in (("Seed", "source"), ("SQL / Đối chiếu", "target")) if issue.get(key))
+    elif excerpts:
         excerpts = f"<details><summary>Xem trích đoạn</summary>{excerpts}</details>"
     state = _label(status) if status != level else ""
     return f"""<li data-level="{_text(level)}" data-step="{_text(step)}"
@@ -121,6 +124,8 @@ def render(result: dict, history: list[dict], *, latest: bool = False) -> str:
     stats = _stats({_LABELS[key]: counts[key] for key in (*_ORDER, "INFO")})
     chapters = _text(result["chapters"])
     heading = f"Chương {chapters}" if chapters else "Chuẩn bị dữ liệu"
+    if result["command"] == "audit-seed":
+        heading = "Đối chiếu seed và nhãn lịch sử"
     digest = b64encode(sha256(_SCRIPT.encode()).digest()).decode()
     return f"""<!doctype html>
 <html lang="vi"><head><meta charset="utf-8">

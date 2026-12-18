@@ -3,7 +3,6 @@ Chỉ ĐỌC từ DB, không ghi gì. Cần file prompt_template.py (từ gói S
 
 Một prompt gồm các khối, mỗi khối lấy từ một nơi trong DB:
   <style_guide>  <- Books.StyleGuide
-  <scene>        <- ChapterScenes (địa điểm / thời gian / cảm xúc của cảnh chứa chunk)
   <characters>   <- Characters (ai xuất hiện trong chunk: giới tính, văn phong)
   <pronouns>     <- PronounRules (+ cách người dẫn truyện gọi nhân vật) : tra bằng resolve_rule của bước 6
   <glossary>     <- GlossaryTerms (chỉ các thuật ngữ THỰC SỰ xuất hiện trong chunk)
@@ -46,6 +45,13 @@ def word_rx(term, flags=re.I):
     return re.compile(r"(?<![A-Za-z0-9])" + re.escape(term) + r"(?![A-Za-z0-9])", flags)
 
 
+def character_rx(name):
+    """Tránh nhận nhầm từ tiếng Anh thông dụng. Nhãn speaker/listener vẫn ưu tiên."""
+    if name in {"Guard", "Agent", "Mine", "Key", "Hare", "Ui"}:
+        return word_rx(name, 0)
+    return word_rx(name)
+
+
 def search_text(text):
     """Cheap negative filter. Keep the original regex for boundaries and positions."""
     # Case-insensitive ASCII patterns also match İ, ı, ſ and K under re.I.
@@ -54,6 +60,25 @@ def search_text(text):
 
 def may_match(term, folded):
     return not term.isascii() or term.lower() in folded
+
+
+def character_mentions(characters, text):
+    """Return (position, ID) for names, ignoring shorter names inside a full name."""
+    folded = search_text(text)
+    matches = []
+    for c in characters:
+        if c["kind"] == "person" and may_match(c["name"], folded):
+            matches.extend((m.start(), -m.end(), c["id"]) for m in character_rx(c["name"]).finditer(text))
+    seen = set()
+    furthest_end = -1
+    for start, negative_end, cid in sorted(matches):
+        end = -negative_end
+        if end <= furthest_end:
+            continue
+        furthest_end = end
+        if cid not in seen:
+            seen.add(cid)
+            yield start, cid
 
 
 def glossary_for(entries, text):
@@ -80,10 +105,15 @@ def load_world(cur, book_id):
     w["style_guide"] = (cur.fetchone()[0] or "").strip()
 
     cur.execute("SELECT CharacterId, Name, Gender, CharacterKind, ThirdPersonPronoun, SpeechStyle "
-                "FROM dbo.Characters WHERE BookId = ?", (book_id,))
+                "FROM dbo.Characters WHERE BookId = ? AND ReviewStatus <> 'rejected'", (book_id,))
     w["chars"] = {r[0]: dict(id=r[0], name=r[1], gender=r[2], kind=r[3], third=r[4], style=r[5])
                   for r in cur.fetchall()}
     w["by_name"] = {c["name"]: c for c in w["chars"].values()}
+
+    cur.execute("SELECT a.CharacterId, a.AliasName FROM dbo.CharacterAliases a "
+                "JOIN dbo.Characters c ON c.CharacterId=a.CharacterId "
+                "WHERE c.BookId=? AND c.ReviewStatus <> 'rejected' AND a.IsConfirmed=1", (book_id,))
+    w["confirmed_aliases"] = [(cid, name) for cid, name in cur.fetchall()]
 
     # rule xưng hô ĐÃ DUYỆT (cùng dạng với bước 6, thêm cột refer để đưa vào prompt)
     cur.execute("SELECT RuleId, SpeakerId, ListenerId, SpeechMode, SceneState, SelfPronoun, AddressPronoun, "
@@ -102,14 +132,7 @@ def load_world(cur, book_id):
     for src, tgt, ttype, note, keep, variants in cur.fetchall():
         forms = [src] + [v.strip() for v in re.split(r"[|;]", variants or "") if v.strip()]
         flags = 0 if ttype == "sfx" else re.I           # tiếng động phân biệt hoa/thường
-        w["glossary"].append(dict(src=src, tgt=tgt, note=note, keep=bool(keep), forms=forms, rx=[word_rx(f, flags) for f in forms]))
-
-    cur.execute("SELECT c.ChapterNumber, s.StartPara, s.EndPara, s.Location, s.TimeOfDay, s.Mood, s.SummaryVI "
-                "FROM dbo.ChapterScenes s JOIN dbo.Chapters c ON c.ChapterId = s.ChapterId "
-                "WHERE s.BookId = ? ORDER BY c.ChapterNumber, s.SceneIndex", (book_id,))
-    w["scenes"] = defaultdict(list)
-    for ch, st, en, loc, tm, mood, summ in cur.fetchall():
-        w["scenes"][ch].append(dict(start=st, end=en, location=loc, time=tm, mood=mood, summary=summ))
+        w["glossary"].append(dict(src=src, tgt=tgt, type=ttype, note=note, keep=bool(keep), forms=forms, rx=[word_rx(f, flags) for f in forms]))
 
     cur.execute("SELECT p.ChapterNumber, p.ParaIndex, p.SourceEN, p.TargetVI, p.Mode, p.SpeakerId, p.ListenerId, "
                 "p.SceneState, p.SceneBreak, p.IsConfirmed, p.AlignConf, p.Flags FROM dbo.ChapterParagraphs p "
@@ -123,17 +146,14 @@ def load_world(cur, book_id):
     return w
 
 
-def scene_for(w, ch, para):
-    for sc in w["scenes"].get(ch, []):
-        if sc["start"] <= para and (sc["end"] is None or para < sc["end"]):
-            return sc
-    return None
-
-
 # ---------------------------------------------------------------- TRÁI TIM: dựng ngữ cảnh một chunk
+def has_pronouns(rule):
+    """Retain blank historical keys for audit, never render them as guidance."""
+    return any((rule.get(field) or "").strip() for field in ("self", "address", "refer"))
+
+
 def build_context(w, chunk):
     """Trả về (ctx, missing). missing = các khoá (speaker, listener, mode, state) chưa có rule."""
-    ch, first = chunk[0]["chapter"], chunk[0]["para"]
     text = "\n".join(p["source"] for p in chunk)
 
     # 1) Ai xuất hiện: speaker/listener của các đoạn + thành viên nhóm + tên được nhắc trong văn bản
@@ -150,10 +170,10 @@ def build_context(w, chunk):
                 for n in parse_names(w["chars"][i]["name"]):
                     if n in w["by_name"]:
                         add(w["by_name"][n]["id"])
-    folded = search_text(text)
-    for c in w["chars"].values():
-        if c["kind"] == "person" and may_match(c["name"], folded) and word_rx(c["name"]).search(text):
-            add(c["id"])
+    named = {cid for _, cid in character_mentions(w["chars"].values(), text)}
+    for cid in w["chars"]:
+        if cid in named:
+            add(cid)
 
     persons, groups = [], []
     for i in ids:
@@ -183,7 +203,7 @@ def build_context(w, chunk):
             if key not in missing:
                 missing.append(key)
             continue
-        if rule["id"] in seen:
+        if not has_pronouns(rule) or rule["id"] in seen:
             continue
         seen.add(rule["id"])
         pron.append(dict(speaker=p["spk"], listener=p["lst"] or NO_LISTENER, mode=p["mode"], state=rule["state"],
@@ -192,15 +212,7 @@ def build_context(w, chunk):
     # 3) Thuật ngữ: chỉ những mục xuất hiện trong chunk
     gloss = glossary_for(w["glossary"], text)
 
-    # 4) Cảnh
-    sc = scene_for(w, ch, first)
-    scene = {}
-    if sc:
-        scene = dict(location=sc["location"] or "-", time=sc["time"] or "-", mood=sc["mood"] or "-")
-        if sc["summary"]:
-            scene["summary"] = sc["summary"]
-
-    ctx = dict(style_guide=w["style_guide"], scene=scene, characters=persons + groups,
+    ctx = dict(style_guide=w["style_guide"], scene={}, characters=persons + groups,
                pronouns=pron, glossary=gloss, facts=[])
     return ctx, missing
 

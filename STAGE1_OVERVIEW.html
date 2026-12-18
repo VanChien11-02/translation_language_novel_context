@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Stage 1 · Từ bản dịch đến dữ liệu huấn luyện</title>
+<style>
+:root{--ink:#132f35;--soft:#4c666b;--paper:#f5f6f1;--line:#d9e3df;--green:#006e61;--mint:#dcf4e9;--navy:#102f36;--gold:#f4ba52;--brick:#a03e28;--rust:#da664c;--grey:#98aab2;--r:19px;--shadow:0 4px 14px #0e313307}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:88px}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.55 "Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main,.navin,footer{width:min(1192px,93%);margin:auto}button,select{font:inherit;color:inherit;cursor:pointer}button{border:0;background:none;padding:0}a{color:var(--green);text-underline-offset:4px}button:hover,a:hover{color:#007c6a}button:focus-visible,a:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #db881c;outline-offset:4px}
+svg{display:block}.icon{height:21px;width:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{background:#fffffff7;position:sticky;top:0;z-index:8;border-bottom:1px solid var(--line)}.navin,.spread,.brand,.nav,.print,.inline,.legend,.links{display:flex;align-items:center;gap:12px}.navin,.spread{justify-content:space-between}.navin{min-height:68px}.brand{font-weight:750;letter-spacing:-.4px;font-size:18px;color:var(--ink);text-decoration:none}.brand span{font-weight:500;color:var(--soft);font-size:14px;padding-left:12px;border-left:1px solid var(--line);letter-spacing:0}.nav{gap:26px}.nav a{position:relative;text-decoration:none;color:var(--soft);font-size:14px;font-weight:600;padding:21px 0}.nav a.on,.nav a:hover{color:var(--green)}.nav a.on:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:3px;background:var(--green)}.print{gap:8px;font-size:14px;font-weight:600;border:1px solid var(--line);padding:8px 13px;border-radius:10px}.print .icon{width:17px}
+.hero{display:grid;grid-template-columns:1.38fr 1fr;background:var(--navy);border-radius:24px;overflow:hidden;color:white;margin:25px 0 28px;position:relative;isolation:isolate}
+.intro{padding:38px 0 37px 43px}.eyebrow,.micro,.idx{font-size:12px;letter-spacing:1.35px;text-transform:uppercase;font-weight:750}.eyebrow{color:#9ee7cd;display:flex;align-items:center;gap:10px}.eyebrow:before{content:"";width:23px;height:2px;background:currentColor}
+h1,h2,h3,h4,p{margin:0}h1{font-size:clamp(32px,3.55vw,51px);line-height:1.12;letter-spacing:-1.65px;margin:15px 0 16px;font-weight:730}h1 em{font-style:normal;color:#a4ebce}.intro p{max-width:558px;color:#d2e2df;font-size:16px}.art{width:100%;align-self:center}.tag{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:7px;font-weight:650;font-size:13px;line-height:1.4;color:var(--green);background:var(--mint)}.tag.warm{background:#fdf0d4;color:#764600}.tag.red{background:#ffebe4;color:var(--brick)}.tag.slate{background:#edf1f4;color:#475b64}.micro{color:var(--green);letter-spacing:1px}
+section{margin-bottom:46px}.secthead{margin:0 0 16px;align-items:flex-start}.headtitle{display:flex;align-items:center;gap:12px}.idx{border:1px solid #c4d8cf;border-radius:50px;font-family:Consolas,monospace;font-size:14px;letter-spacing:0;min-width:36px;height:36px;text-align:center;line-height:34px;color:var(--green)}h2{font-size:clamp(24px,2.2vw,32px);line-height:1.22;letter-spacing:-.85px}h3{font-size:21px;line-height:1.3;letter-spacing:-.45px}h4{font-size:16px}.sub,.muted,small{color:var(--soft)}.sub{margin-top:7px;max-width:880px}.muted,small{font-size:14px}
+.card{background:white;border-radius:var(--r);border:1px solid var(--line);padding:25px;box-shadow:var(--shadow);min-width:0}.card+.card,.gap{margin-top:16px}.grid2,.grid3{display:grid;gap:16px}.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid2>.card,.grid3>.card{margin:0}
+.tabs{display:flex;gap:4px;background:#edf2ef;border-radius:12px;padding:4px;flex-wrap:wrap}.tabs button{padding:9px 16px;font-weight:650;font-size:14px;border-radius:9px;line-height:1.4;color:var(--soft)}.tabs button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 2px 6px #123a3820}.tabs button:hover{color:var(--green);background:#ffffff90}
+.flow{display:grid;grid-template-columns:repeat(6,1fr);gap:23px;margin:23px 0 18px}.node{position:relative;display:flex;flex-direction:column;align-items:flex-start;padding:15px 13px 13px;text-align:left;border:1px solid var(--line);border-radius:13px;min-width:0;background:white;transition:background .15s,border-color .15s}.node:not(:last-child):after{content:"→";position:absolute;top:50%;right:-22px;transform:translateY(-50%);font-size:20px;color:#7b9691}.node strong{font-size:15px;line-height:1.25;margin:13px 0 6px}.node small{font-size:12px}.node .n{font:13px Consolas,monospace;position:absolute;top:16px;right:13px;color:#567470}.square{width:38px;height:38px;display:grid;place-items:center;border-radius:11px;color:var(--green);background:#edf6ef}.node[aria-pressed=true],.node:hover{border-color:#078373;background:#edf9f4;box-shadow:inset 0 0 0 1px #078373;color:var(--green)}.node[aria-pressed=true] .square{background:var(--green);color:white}.node.risk .square{background:#fff0d2;color:#8a5403}.node.risk[aria-pressed=true] .square{background:#9a5a00;color:white}
+.stepinfo{display:grid;grid-template-columns:1.5fr 1fr;gap:26px;background:#f0f6f3;border-radius:13px;padding:20px 22px;align-items:center}.stepinfo p{font-size:15px;margin-top:6px}.stepinfo aside{padding-left:22px;border-left:1px solid #c6dad2}.stepinfo aside p{font-size:14px;color:#34565a}.stepinfo code{font-size:13px;display:block;margin-top:7px;color:#11524f;overflow-wrap:anywhere}
+code,.num{font-family:Consolas,monospace;font-size:.92em}code{overflow-wrap:anywhere}.textbtn{display:inline-flex;gap:7px;align-items:center;font-weight:650;color:var(--green);font-size:14px}
+.note{padding:14px 16px;border-radius:11px;font-size:14px;background:#f3f6f6;color:#34545b}.note.warn{color:#714516;background:#fff5e0}.note.good{color:#105349;background:#e6f6ee}.note.red{background:#fff1eb;color:#833d28}.legend,.links{flex-wrap:wrap;gap:10px 20px;font-size:14px}.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:7px}.links a{font-weight:600}
+details{border-top:1px solid var(--line);margin-top:16px;padding-top:15px}summary{cursor:pointer;font-size:15px;font-weight:650;color:var(--green)}details[open] summary{margin-bottom:12px}ul,ol{margin:9px 0 0;padding-left:21px}li+li{margin-top:7px}
+.numbig{font-size:38px;line-height:1.1;font-weight:750;letter-spacing:-1.4px}.metric{display:flex;gap:15px;align-items:center;margin:19px 0}.ring{width:105px;aspect-ratio:1;flex:none;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--rust) 90.25%,#e6efed 0)}.ring strong{display:grid;place-items:center;background:white;border-radius:50%;width:78%;aspect-ratio:1;font-size:21px}.pipe{display:flex;align-items:center;gap:7px;margin:19px 0}.pipe>div{flex:1;background:#eff4f3;padding:12px 5px;text-align:center;border-radius:10px}.pipe>div:last-child{background:var(--mint);color:#005e52}.pipe b{display:block;font-size:25px}.pipe small{font-size:13px}.pipe span{color:#789691}
+.compare{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap}.compare label{font-size:13px;font-weight:650;color:var(--soft);display:grid;gap:5px;max-width:100%}select{border-radius:9px;background:white;border:1px solid #91b5ab;color:#075e54;padding:9px;font-size:15px;font-weight:650;min-width:0;max-width:100%}.bar{display:flex;height:38px;border-radius:8px;overflow:hidden;background:#e6edec}.bar span{display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;white-space:nowrap}.hit{background:#087567}.cut{background:#bd4e34}.absent{background:#647882}.bartitle{margin:17px 0 7px;gap:8px;font-size:15px;font-weight:650}.bartitle b{font-size:21px;color:var(--green)}.smallstat{font-size:14px;color:var(--soft);margin-top:6px}.experiment{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(235px,.8fr);gap:24px;margin-top:20px}.readout{background:var(--navy);color:white;border-radius:14px;padding:22px;display:flex;flex-direction:column;justify-content:center}.readout strong{font-size:39px;color:#acedd4;line-height:1.2;letter-spacing:-1px}.readout p{margin-top:9px;font-size:15px}.readout small{color:#d4e3e1}.readout hr{width:100%;border:none;border-top:1px solid #ffffff36;margin:15px 0}.detailchart{margin-top:20px}.chrow{display:grid;grid-template-columns:60px 1fr 120px;align-items:center;gap:7px;margin-top:11px;font-size:14px}.chrow span:last-child{text-align:right}.track{display:grid;gap:3px}.track i{height:8px;border-radius:3px;background:#adc2ca}.track i+i{background:#087567}.cases{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}.cases button{padding:6px 10px;border:1px solid var(--line);font-size:14px;font-weight:600;border-radius:8px}.cases button[aria-pressed=true]{background:var(--navy);color:white}.scale{position:relative;height:106px;margin:12px 5px 5px;background:linear-gradient(to right,#e7f6ee 64%,#ffede4 64%);border-radius:9px}.scale:before{content:"";border-right:2px dashed #78402c;position:absolute;left:64%;height:100%}.scale .line{position:absolute;left:0;right:0;height:2px;background:#365e6540}.scale .line:first-child{top:32%}.scale .line:nth-child(2){top:72%}.scale .dot{position:absolute;top:-13px;transform:translateX(-50%);border-radius:20px;background:var(--green);color:#fff;font:bold 13px/28px Consolas,monospace;width:30px;text-align:center}.scale .dot.out{background:#ad432c}.scale .lbl{position:absolute;left:8px;transform:translateY(-50%);padding:0 4px;font-size:12px;background:#e7f6ee;font-weight:650}.scale .limit{position:absolute;left:64%;transform:translateX(-50%);font-size:11px;font-weight:700;background:white;padding:0 5px;border-radius:3px;top:0}
+.tablewrap{overflow-x:auto}table{width:100%;text-align:left;border-collapse:collapse;font-size:14px}th,td{padding:12px 10px;border-bottom:1px solid #e3eae7}th{font-weight:650;color:var(--soft);background:#f4f6f5}td:first-child{font-weight:650}tr:last-child td{border-bottom:0}.emph td{background:#e7f7ee;color:#07564b}td button{color:var(--green);font-weight:650;text-decoration:underline;text-underline-offset:4px;text-align:left}tr.chosen td{background:#ecf8f3}.seedgrid{display:grid;grid-template-columns:1.5fr 1fr;gap:20px;align-items:start}.seedfocus{background:#edf5f1;padding:19px;border-radius:12px;font-size:15px}.seedfocus h3{margin:6px 0 9px}.seedfocus p+p{margin-top:12px}.seedfocus li{font-size:14px}.facts{border-left:3px solid var(--green);padding-left:14px}.facts p{margin-top:5px;font-size:15px;color:var(--soft)}
+.choice{display:flex;gap:11px;padding:14px 0;border-bottom:1px solid var(--line);cursor:pointer}.choice input{width:18px;height:18px;flex:none;margin:4px 0 0;accent-color:var(--green)}.choice small{display:block;margin-top:3px}.choice strong{font-size:15px}.primary{font-size:14px;padding:10px 15px;color:white;background:var(--green);border-radius:9px;font-weight:600}.primary:hover{background:#054a43;color:white}.primary:disabled{opacity:.55;cursor:default}textarea{font:14px/1.5 "Segoe UI",sans-serif;border:1px solid var(--line);width:100%;border-radius:9px;padding:12px;resize:vertical;background:#f4f8f7;color:var(--ink)}.checkside{padding:21px;border-radius:12px;background:#eef4f2;align-self:start}.checkside p{margin:7px 0 13px}.checkside li{font-size:15px}footer{font-size:13px;color:var(--soft);padding:0 0 30px}footer p{margin:10px 0}.printonly{display:none}
+@media screen and (max-width:1000px){.flow{grid-template-columns:repeat(3,1fr);row-gap:12px}.node:nth-child(3):after{content:none}.intro{padding:31px 0 31px 30px}.nav{gap:17px}.brand span{display:none}.card{padding:20px}.grid3{grid-template-columns:1fr 1fr}.grid3> :last-child{grid-column:1/-1}.seedgrid{grid-template-columns:1fr}.grid2{gap:12px}.chrow{grid-template-columns:52px 1fr 98px;font-size:13px}}
+@media screen and (max-width:760px){html{scroll-padding-top:105px}.navin{padding-top:9px;flex-wrap:wrap;gap:1px 12px}.nav{order:3;flex-basis:100%;justify-content:space-between;gap:7px}.nav a{font-size:13px;padding:9px 0}.hero{grid-template-columns:1fr;margin:15px 0 24px}.intro{padding:25px 22px 0}.intro p{font-size:15px}.art{max-width:385px;margin:auto;width:88%}.brand{font-size:17px}.print{font-size:13px;padding:5px 8px}.grid2,.grid3,.experiment,.stepinfo{grid-template-columns:1fr}.stepinfo{gap:15px;padding:15px}.stepinfo aside{padding-left:0;padding-top:12px;border-left:0;border-top:1px solid #c6dad2}.secthead,.controls{align-items:flex-start;flex-direction:column}.secthead{gap:8px}.tabs{width:100%}.tabs button{flex:1 1 80px;padding:8px 4px;font-size:13px}.card{padding:16px}.experiment{gap:13px}.bar{height:34px}.bar span{font-size:12px}.bar span:last-child{font-size:11px}.flow{grid-template-columns:repeat(2,1fr);gap:10px 21px;margin:15px 0}.node:nth-child(3):after{content:"→"}.node:nth-child(even):after{content:none}.node strong{margin-top:7px}.node{padding:10px}.node .n{right:10px;top:12px}.headtitle{align-items:flex-start}.idx{min-width:30px;height:30px;line-height:28px}.compare label{width:100%}.numbig{font-size:30px}section{margin-bottom:30px}.legend{gap:6px 12px;font-size:13px}.readout{padding:16px}.seedfocus{padding:15px}.mobiletable thead{display:none}.mobiletable tr{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line);padding:7px 0}.mobiletable td{display:block;border:0;padding:4px 6px}.mobiletable td:first-child{grid-column:1/-1}.mobiletable td:not(:first-child):before{content:attr(data-col) " ";color:var(--soft);font-size:12px}.mobiletable td:last-child{grid-column:1/-1}.chrow{grid-template-columns:46px 1fr 95px}.smallstat{font-size:13px}.tag{font-size:12px}.casebox{min-width:0}h1{font-size:clamp(27px,7.6vw,37px);letter-spacing:-1px}}
+@media print{html,body{background:white;color:#122f34;font-size:10pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}header,.noprint,.tabs,.cases,.links,select,.compare label,.checkside,.flow,.stepinfo{display:none!important}main,footer{width:100%}.printonly{display:block}.hero{margin-top:0}.intro{padding:18px}.card{padding:13px;box-shadow:none}.grid2,.grid3,.seedgrid{display:block}.grid2>.card,.grid3>.card{margin:8px 0}.grid2>.card,.grid3>.card,table,.experiment,.note,.facts,.casebox,.seedfocus,.hero,.choice,.printonly li{break-inside:avoid}details{display:block}h2,h3,h4,summary{break-after:avoid}section{margin:15px 0}.tablewrap{overflow:visible}th,td{font-size:9pt;padding:6px}#proposal .grid2{display:block}.choice{padding:8px 0}.art{max-width:290px}a{text-decoration:none}.seedfocus{display:none}.sub{font-size:10pt}.numbig{font-size:26px}.printonly ol{margin-bottom:10px}.printonly li{margin:4px 0}.readout{padding:12px}}
+.handoff{display:grid;grid-template-columns:1.4fr repeat(3,1fr);gap:12px;align-items:center;border-top:1px solid var(--line);padding:17px 0 14px;margin-top:17px}
+.handoff b{display:block;font-size:22px;line-height:1.2;color:var(--green)}
+.handoff small{display:block;font-size:13px}
+@media screen and (max-width:760px){.handoff{grid-template-columns:repeat(3,1fr)}.handoff>div:first-child{grid-column:1/-1}}
+@media print{.hero{grid-template-columns:2fr 1fr}h1{font-size:23pt}.card{box-shadow:none;padding:10px;border-radius:8px}.hero .intro p,.sub,.muted,.note,.facts p,.choice small,small,.stepinfo p,summary,li,p,.readout p{font-size:9pt;line-height:1.35}h2{font-size:17pt}h3{font-size:13pt}h4{font-size:10pt}.intro{padding:15px}.grid2,.grid3{display:block}.experiment{grid-template-columns:1.55fr .8fr}.tablewrap th,.tablewrap td{font-size:8.5pt;padding:4px 6px}.seedgrid{display:block}.handoff{padding:8px 0}.card,.note{margin-top:8px}.bar{height:24px}.printonly h4{break-after:avoid}.choice{break-inside:avoid}}
+</style>
+</head>
+<body id="top">
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6Q6 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.3"/><path d="m16 16 5 5M7 10l2 2 4-4"/></symbol>
+<symbol id="i-align" viewBox="0 0 24 24"><path d="M3 4h7v5H3zM14 4h7v5h-7zM3 14h7v6H3zM14 14h7v6h-7zM10 6h4m-4 11h4"/></symbol>
+<symbol id="i-review" viewBox="0 0 24 24"><path d="M13 4H4v17h16v-9M8 9h3m-3 5h2m2 1 1-4 7-7 2 2-7 8z"/></symbol>
+<symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></symbol>
+<symbol id="i-prompt" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3zM7 9h10M7 13h6"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></symbol>
+<symbol id="i-print" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1"/></symbol>
+</svg>
+<header><div class="navin">
+<a href="#top" class="brand"><svg width="35" height="35" viewBox="0 0 35 35" aria-hidden="true"><rect width="35" height="35" rx="10" fill="#006e61"/><path d="M6 8q7-1 10 3v17q-4-4-10-3z" fill="#fff"/><path d="M19 11q4-4 10-3v17q-6-1-10 3z" fill="#97e7c6"/><path d="M9 13l4 1m-4 4 4 1" stroke="#006e61" stroke-width="1.6"/></svg>Blue Archive <span>Stage 1</span></a>
+<nav class="nav" aria-label="Các phần"><a class="on" href="#workflow">Quy trình</a><a href="#rules">Xưng hô</a><a href="#seed">Seed</a><a href="#proposal">Đề xuất</a></nav>
+<button class="print" id="print"><svg class="icon" aria-hidden="true"><use href="#i-print"/></svg>In / PDF</button>
+</div></header>
+<main>
+<noscript><p class="note warn">Bật JavaScript để chuyển luồng, so sánh phương án và tra cứu từng tên. Trang chạy hoàn toàn trên máy.</p></noscript>
+<div class="hero">
+<div class="intro"><div class="eyebrow">Stage 1 &nbsp; / &nbsp; Chuẩn bị dữ liệu</div>
+<h1>Từ bản dịch đến<br><em>dữ liệu huấn luyện</em></h1>
+<p>Theo dõi đường đi của một chương, so cách chọn quy tắc xưng hô và đối chiếu seed với SQL trước khi chạy lại.</p></div>
+<svg class="art" viewBox="0 0 510 268" role="img" aria-label="Minh họa hai trang EN và VI đi qua kho dữ liệu SQL để tạo bộ mẫu JSONL">
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1" fill="#9acaaf" opacity=".25"/></pattern><linearGradient id="tank" x2="1" y2="0"><stop stop-color="#3bac96"/><stop offset="1" stop-color="#93e5c4"/></linearGradient></defs>
+<rect x="26" y="12" width="462" height="244" rx="100" fill="url(#dots)"/>
+<g stroke="#83cbb2" stroke-width="1.6" fill="none"><path d="M107 81h41q15 0 15 15v23q0 15 15 15h32M105 187h43q15 0 15-15v-23q0-15 15-15"/><path stroke-dasharray="4 5" d="M302 134h73"/><path d="m193 128 7 6-7 6m164-12 7 6-7 6"/></g>
+<g fill="#fcbe61"><circle cx="163" cy="134" r="4"/><circle cx="333" cy="134" r="4"/></g>
+<g transform="translate(44 37) rotate(-7 36 45)"><path d="M0 7Q0 0 7 0H53L72 19v64q0 7-7 7H7q-7 0-7-7Z" fill="#faf7ec"/><path d="M53 0v19h19" fill="#b3d8c9"/><text x="12" y="30" font-size="17" font-family="Segoe UI,Arial" font-weight="700" fill="#006c60">EN</text><path d="M13 44h44M13 55h36M13 66h41" stroke="#94b7ae" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(49 144) rotate(5 36 45)"><path d="M0 7Q0 0 7 0H53L72 19v64q0 7-7 7H7q-7 0-7-7Z" fill="#f9c574"/><path d="M53 0v19h19" fill="#d99943"/><text x="12" y="30" font-size="17" font-family="Segoe UI,Arial" font-weight="700" fill="#673b1b">VI</text><path d="M13 44h40M13 55h45M13 66h28" stroke="#b6793b" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="translate(252 134)"><circle r="76" stroke="#83cbb2" stroke-dasharray="2 6" fill="none" opacity=".63"/><circle r="65" fill="#173f44"/><path d="M-45-35v70a45 14 0 0 0 90 0v-70z" fill="url(#tank)"/><ellipse cy="-35" rx="45" ry="14" fill="#b8f3db"/><path d="M-45-12a45 14 0 0 0 90 0m-90 23a45 14 0 0 0 90 0" fill="none" stroke="#1d7768" stroke-width="2"/><g fill="#163f42"><circle cx="-31" cy="-14" r="3"/><circle cx="-31" cy="9" r="3"/><circle cx="-31" cy="32" r="3"/></g><text x="0" y="103" text-anchor="middle" fill="#a8d9cb" font-family="Consolas,monospace" font-size="14" letter-spacing="2">SQL</text></g>
+<g transform="translate(378 86)"><rect x="15" y="-12" width="76" height="95" rx="9" fill="#348978"/><rect x="8" y="-6" width="76" height="95" rx="9" fill="#91d4ba"/><rect width="76" height="95" rx="9" fill="#f8faf2"/><text x="38" y="40" text-anchor="middle" font-size="24" font-weight="bold" font-family="Consolas,monospace" fill="#076859">{ }</text><path d="M16 54h43m-43 11h29m-29 11h37" stroke="#8aa89e" stroke-width="4" stroke-linecap="round"/><text x="38" y="126" text-anchor="middle" fill="#a8d9cb" font-family="Consolas,monospace" font-size="14" letter-spacing="2">JSONL</text></g>
+</svg></div>
+<section id="workflow">
+<div class="spread secthead"><div><div class="headtitle"><span class="idx">01</span><h2>Một chương đi qua những bước nào?</h2></div><p class="sub">Chọn tình huống, rồi bấm vào từng bước để xem dữ liệu đi đâu và khi nào cần dừng.</p></div><span class="tag">Hiện hành · 8134f0b</span></div>
+<div class="card">
+<div class="spread controls"><div class="tabs" id="routes" role="group" aria-label="Tình huống"><button aria-pressed="true">Chương mới</button><button aria-pressed="false">Chạy lại nhãn cũ</button><button aria-pressed="false">Bản duyệt Stage 4</button></div><span class="muted" id="routeInfo">EN + VI · Không cần gán nhãn tay</span></div>
+<div class="flow" id="flow" role="group" aria-label="Chọn bước"></div>
+<div class="stepinfo" id="stepinfo" aria-live="polite"></div>
+<div class="spread controls gap"><span class="muted">Mặc định chỉ xem trước. Lệnh có <code>--apply</code> mới cho phép ghi SQL hoặc công bố bundle.</span><button class="textbtn" id="nextStep">Bước tiếp theo →</button></div>
+<details><summary>Chạy tự động, chạy từng bước và tiếp tục sau khi duyệt</summary>
+<div class="grid3 gap">
+<div class="facts"><h4>Chạy từng bước</h4><p><code>check → align → qa → ingest</code>. Mỗi lệnh tính lại từ đầu vào. Dùng <code>export</code> riêng để lấy dữ liệu đã lưu trong SQL.</p></div>
+<div class="facts"><h4>Chạy tự động</h4><p><code>run</code> dừng khi có lỗi hoặc mục cần duyệt. <code>--no-db</code> cho phép kiểm tra ngoại tuyến. Nếu chỉ có EN, đi qua Stage 3 và Stage 4 trước.</p></div>
+<div class="facts"><h4>Tiếp tục đúng lần chạy</h4><p>Sửa ô vàng trong Excel của <code>run</code> hoặc <code>ingest</code>. Lưu, đóng file và dùng <code>resume --run … --review …</code>. Đổi nguồn hoặc seed thì tạo lượt mới.</p></div>
+</div><p class="note gap">Mỗi lần chạy có mã riêng. Các lần nộp Excel được lưu theo phiên bản. <code>resume</code> không tự bật lại <code>--apply</code>. Nếu SQL đã lưu nhưng xuất lỗi, chỉ chạy lại bước xuất với cùng cấu hình.</p></details>
+<div class="handoff"><div class="inline"><span class="square"><svg class="icon" aria-hidden="true"><use href="#i-box"/></svg></span><div><h4>Đầu ra cho Stage 2</h4><small>Xuất thử từ SQL · Chưa thay bundle</small></div></div>
+<div><b>2.955</b><small>mẫu train</small></div><div><b>76</b><small>mẫu val không nhãn</small></div><div><b>80</b><small>mẫu val có nhãn</small></div></div>
+<p class="muted">Khi công bố, <code>drive_bundle/</code> chứa 3 file JSONL, manifest và 4 module dùng chung. Stage 3 đọc cấu hình xưng hô trong manifest để dựng prompt dịch.</p>
+<div id="allRoutes" class="printonly"></div>
+</div>
+<div class="grid2 gap">
+<div class="note warn"><b>Ví dụ cần dừng · Chương 108</b><br>Đoạn VI số 26 chưa ghép được với EN. Cần đối chiếu hai file trước khi nhập. <a href="output/stage1/runs/20261216T102408Z-9594e745/dashboard.html">Xem lượt kiểm tra</a></div>
+<div class="note good"><b>Ví dụ cần duyệt · Chương 106–107 và 109–110</b><br>Trong 574 đoạn có 9 mục cần quyết định. <a href="output/stage1/runs/20261216T103151Z-855a2f04/dashboard.html">Mở dashboard</a> · <a href="output/stage1/runs/20261216T103151Z-855a2f04/review.xlsx">Xem Excel</a></div>
+</div>
+</section>
+<section id="rules">
+<div class="spread secthead"><div><div class="headtitle"><span class="idx">02</span><h2>Quy tắc nào lọt vào 32 dòng đầu?</h2></div>
+<p class="sub">Một chunk là nhóm đoạn xử lý cùng nhau. Ở bước dựng prompt không nhãn, mỗi dòng xưng hô giúp model chọn cách tự xưng, gọi hoặc nhắc đến nhân vật.</p></div><span class="tag slate">Kiểm tra · 105 chương</span></div>
+<div class="grid2">
+<div class="card"><h3>Danh sách ứng viên thường quá dài</h3><div class="metric"><div class="ring"><strong>90,3%</strong></div><div><div class="numbig">1.454 <span class="muted">/ 1.611 chunk</span></div><p class="muted">có hơn 32 dòng trước khi cắt. Trung vị là 77 dòng, cao nhất là 214.</p></div></div><p class="note warn">Vượt trần chỉ cho biết có dòng bị loại. Muốn biết dòng nào thực sự cần, phải đối chiếu với nhãn đã xác nhận.</p></div>
+<div class="card"><h3>Tại sao có nhiều ứng viên?</h3><p class="muted">Số nhân vật và nhóm được xét trung bình mỗi chunk</p>
+<div class="pipe"><div><b>2,77</b><small>Trong chunk</small></div><span>→</span><div><b>11,95</b><small>Cả chương</small></div><span>→</span><div><b>14,95</b><small>Sau bổ sung</small></div></div>
+<p class="muted">Hệ thống xét cả nhân vật ở cảnh khác, thêm Sensei và các nhóm mặc định. Trong SQL, 332/344 quy tắc có hiệu lực từ đầu và chưa có điểm kết thúc.</p></div>
+</div>
+<details class="card gap"><summary>Điều gì xảy ra với 130.766 dòng ứng viên?</summary>
+<div class="grid2"><div><h4>49.751 dòng được giữ · 81.015 dòng bị loại</h4><p class="muted">Dòng liên quan trực tiếp đến chunk được ưu tiên. Trong cùng nhóm ưu tiên, các dòng liên quan đến Sensei thường đứng trước. Hệ thống tiếp tục dùng thứ tự xuất hiện, mode và state để sắp xếp.</p><p class="muted gap">36.281 dòng được giữ có liên quan đến Sensei. Không tìm thấy dòng trùng hoàn toàn trong cùng danh sách. Việc xóa trùng đơn thuần sẽ ít tác dụng.</p></div>
+<div><h4>Đối chiếu trên 14 chương có nhãn</h4><p class="muted">Trong 1.893 lượt thoại hoặc suy nghĩ có quy tắc đối chiếu, 1.502 lượt có đúng dòng trong prompt, 325 lượt mất dòng do trần 32 và 66 lượt không có dòng phù hợp từ khâu chọn ứng viên.</p><p class="muted gap">Mẫu kiểm tra giữ ranh giới cảnh. Khi xuất val không nhãn, Stage 1 bỏ dấu ngắt cảnh trước khi chia chunk. Vì vậy, bảng dưới dùng đúng 76 chunk val được xuất.</p></div></div>
+</details>
+<div class="card gap">
+<div class="compare"><div><span class="micro">Mô phỏng trên 76 mẫu val</span><h3>So sánh trên cùng 681 lượt có nhãn</h3><p class="muted">Chương 10, 32, 48, 58 và 85 · Gemma-4-E4B chưa được chạy lại</p></div>
+<label>Phương án so với hiện tại<select id="policy"></select></label></div>
+<div class="experiment">
+<div><div class="legend"><span><i class="hit"></i>Đúng quy tắc</span><span><i class="cut"></i>Bị cắt</span><span><i class="absent"></i>Thiếu từ đầu</span></div>
+<div id="baseBar"></div><div id="testBar"></div>
+</div>
+<aside class="readout" id="gain" aria-live="polite"></aside>
+</div>
+<p class="note good gap" id="mechanism"></p>
+<p class="muted gap">Độ phủ đo số lượt có đúng dòng mà hệ thống tra được từ nhãn người nói, người nghe, loại lời thoại, trạng thái và bộ đại từ. Độ chính xác của bản dịch cần đo riêng. Kích thước chỉ tính ký tự khối xưng hô, chưa đo token Gemma.</p>
+<details><summary>Xem cùng lúc tất cả phương án đã đo</summary>
+<div class="tablewrap"><table class="mobiletable"><thead><tr><th>Phương án</th><th>Độ phủ</th><th>Bị cắt</th><th>Thiếu từ đầu</th><th>Ký tự TB</th><th>Vượt trần</th></tr></thead><tbody id="policies"></tbody></table></div>
+<p class="muted gap">Một lượt được tính là “bị cắt” khi đúng dòng xuất hiện sau giới hạn. “Thiếu từ đầu” nghĩa là không có dòng khớp trong tập ứng viên, kể cả khi bỏ trần. Chỉ so các cấu hình đã mô phỏng, không nội suy.</p></details>
+</div>
+<div class="grid2 gap">
+<div class="card"><div class="spread"><h3>Độ phủ theo chương</h3><span class="tag warm">36 đoạn · 32 dòng</span></div>
+<div class="legend gap"><span><i style="background:#adc2ca"></i>Hiện tại</span><span><i class="hit"></i>Đề xuất</span></div>
+<div id="chapters" class="detailchart"></div><p class="muted gap">Mỗi cặp thanh dùng cùng thang 0–100%. Số bên phải là lượt khớp trước → sau trên tổng lượt. Chương 32 tăng nhiều nhất, thêm 46 lượt.</p></div>
+<div class="card casebox"><h3>Theo dõi một quy tắc</h3><p class="muted">Cùng trần 32 dòng, thay đổi thứ tự theo 36 đoạn trước.</p>
+<div class="cases" id="examples" role="group" aria-label="Ví dụ theo chương"></div>
+<div id="example" aria-live="polite"></div>
+</div></div>
+<div class="note gap"><b>Vì sao ưu tiên 36 đoạn?</b> Trên tập val, cách này đưa thêm 102 lượt vào vùng được giữ và làm mất 1 lượt. Cả 76 danh sách vẫn vượt trần. Cần kiểm tra trên chương mới để biết kết quả có lặp lại hay không.</div>
+</section>
+<section id="seed">
+<div class="spread secthead"><div><div class="headtitle"><span class="idx">03</span><h2>Seed khác SQL ở đâu?</h2></div><p class="sub">Seed là các file nguồn để dựng lại dữ liệu. Lần xuất hiện tại đọc SQL. Khi hai nguồn khác nhau, cùng một phiên bản mã vẫn có thể tạo ra hai bộ huấn luyện khác nhau.</p></div><span class="tag red">Chặn replay --apply</span></div>
+<div class="card">
+<div class="spread controls"><h3>Đối chiếu theo khóa</h3><span class="tag">3.002 / 3.002 nhãn Excel khớp SQL</span></div>
+<div class="tablewrap gap"><table class="mobiletable"><thead><tr><th>Nhóm</th><th>Seed</th><th>SQL</th><th>Chỉ seed</th><th>Chỉ SQL</th><th>Khác nội dung đã kiểm tra</th></tr></thead>
+<tbody id="inventory">
+<tr><td>Nhân vật và nhóm</td><td>94</td><td>93</td><td>7</td><td>6</td><td>0 ở các trường đã so</td></tr>
+<tr><td>Thuật ngữ</td><td>311</td><td>307</td><td>5</td><td>1</td><td>1 bản dịch</td></tr>
+<tr><td>Quy tắc đã xác nhận</td><td>353</td><td>344</td><td>10</td><td>1</td><td>2 quy tắc Sensei</td></tr>
+</tbody></table></div>
+<p class="muted gap">Style guide khớp. Với nhân vật, các trường được so gồm loại, giới tính, đại từ ngôi thứ ba và phong cách nói. Cột “chỉ SQL” của nhân vật gồm 5 tên bên dưới và Prefect Team Head.</p>
+</div>
+<div class="card gap">
+<h3>5 tên thiếu trong characters.csv · 31 đoạn val · 9 quy tắc</h3>
+<p class="sub">Chọn tên để xem các dòng CSV liên quan và việc cần kiểm tra. Hai tên có dấu phẩy là nhóm người nghe.</p>
+<div class="seedgrid gap"><div class="tablewrap"><table class="mobiletable">
+<thead><tr><th>Tên trong SQL</th><th>Chương</th><th>Đoạn</th><th>Quy tắc</th></tr></thead><tbody id="names"></tbody></table></div>
+<aside id="person" class="seedfocus" aria-live="polite"></aside></div>
+<div id="allNames" class="printonly"></div>
+<p class="note warn gap"><b>Vì sao DB cũ vẫn chạy?</b> Trình nhập Excel cũ có thể tạo nhân vật từ nhãn. Khi chạy lại, CLI mới kiểm tra tham chiếu trong seed trước khi cho phép ghi. Cần đối chiếu tên và nhóm trước, giữ các nhãn gốc để kiểm chứng.</p>
+</div>
+<div class="card gap"><h3>Những khác biệt cần xem trước khi chốt seed</h3>
+<div class="tablewrap gap"><table class="mobiletable"><thead><tr><th>Khóa</th><th>Trong SQL</th><th>Trong seed</th></tr></thead><tbody id="drift">
+<tr><td>Sensei · suy nghĩ · không rõ người nghe</td><td>mình / tôi, gọi “cô”</td><td>mình, không có cách gọi</td></tr>
+<tr><td>Sensei · lời thoại · không rõ người nghe</td><td>mình / tôi</td><td>mình</td></tr>
+<tr><td>Prefect Team</td><td>Đội Prefect</td><td>Ủy Ban Kỷ Luật</td></tr>
+<tr><td>Prefect Team Head</td><td>Nhân vật riêng</td><td>Bí danh của Hina</td></tr>
+</tbody></table></div>
+<details open><summary>Hai quy tắc đã xác nhận nhưng để trống đại từ</summary>
+<p>Trong <code>pronoun_rules.csv</code>, dòng 47 (Hiyori → Wakamo) và dòng 53 (Saori suy nghĩ) đều có <code>confirmed=Y</code> nhưng thiếu cả <code>self</code>, <code>address</code> và <code>refer</code>. Chúng liên quan đến 9 đoạn có nhãn, trong đó 5 đoạn thuộc val.</p>
+<p class="muted gap">Nên đọc ngữ cảnh để phân biệt “cố ý không dùng đại từ” với “thiếu dữ liệu”. Chỉ số độ phủ bên trên vẫn có thể tính dòng trống là khớp. Nếu loại 5 lượt này, số lượt khớp còn 460 và 561 trên 676 lượt.</p></details>
+<details><summary>Bí danh, phạm vi hiệu lực và đề xuất đang chờ</summary>
+<ul><li>Bước dựng ngữ cảnh hiện tìm tên chính. Cần kiểm tra bí danh như Aris, Arisu và AL-1S trước khi ánh xạ sang Alice. Tách riêng các bí danh có thể mang nhiều nghĩa.</li>
+<li>341/353 quy tắc CSV chưa giới hạn chương đầu và cuối. Kiểm tra quan hệ thay đổi theo cốt truyện trước khi thêm mốc hiệu lực.</li>
+<li>Các file chờ duyệt có 14 đề xuất nhân vật, 29 thuật ngữ và 5 quy tắc. Giữ riêng các bản dự phòng và cache. Chưa có file nào được di chuyển trong đợt phân tích.</li></ul></details>
+</div>
+</section>
+<section id="proposal">
+<div class="spread secthead"><div><div class="headtitle"><span class="idx">04</span><h2>Bạn muốn thử phương án nào?</h2></div><p class="sub">Đánh dấu các ý bạn muốn giữ để soạn phản hồi. Lựa chọn chỉ tồn tại trong trang đang mở.</p></div><span class="tag warm">Chưa triển khai</span></div>
+<div class="card grid2">
+<div><h3>Danh sách cần chốt</h3><div id="choices"></div>
+<div class="spread gap noprint"><b class="muted" id="count" aria-live="polite"></b><button id="clear" class="textbtn">Bỏ chọn hết</button><button class="primary" id="draft" disabled>Soạn phản hồi</button></div>
+<div id="feedback" class="gap noprint" hidden><label for="reply" class="muted">Chỉnh nội dung rồi sao chép vào cuộc trò chuyện.</label><textarea id="reply" rows="6"></textarea>
+<div class="spread gap"><button class="primary" id="copy">Sao chép</button><small id="copied" aria-live="polite"></small></div></div></div>
+<aside class="checkside"><div class="micro">Thứ tự thử nghiệm đề xuất</div><h3 class="gap">Tách ảnh hưởng của mã và seed</h3>
+<ol><li><b>Giữ dữ liệu cố định.</b> So cách chọn cũ và mới trên cùng DB, cùng model và cùng cấu hình.</li>
+<li><b>Kiểm tra bản dịch.</b> Đo token thật, số lỗi xưng hô, nhất quán giữa chunk và chất lượng trên chương mới. Xem kỹ chương 58, đoạn 84.</li>
+<li><b>Chốt seed riêng.</b> Bạn xử lý nội dung. Lưu phiên bản seed sạch và đối chiếu với bản cũ bằng cùng một bộ mã trên DB chạy lại riêng.</li>
+<li><b>Đồng bộ Stage 1 và 3.</b> Ghi chính sách đã chốt vào manifest và dựng lại gói chờ dịch trước khi so chất lượng.</li></ol>
+<p class="note warn gap">Trang chỉ minh họa. Chọn mục, in hoặc sao chép đều không chạy lệnh, gọi API, thay seed hay ghi SQL.</p>
+</aside></div>
+</section>
+</main>
+<footer>
+<div class="links">
+<a href="STAGE1_DESIGN.md">Thiết kế</a><a href="src/STAGE1_PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md">Sổ tay Stage 1</a><a href="OPTIMIZATION.md">Nhật ký</a><a href="output/stage1/runs/20261216T103147Z-a900a37a/dashboard.html">Kiểm kê nhãn</a><a href="output/stage1-sql-checks/runs/20261216T104210Z-83425fa4/dashboard.html">Kết quả xuất thử</a><a href="#top">Lên đầu ↑</a></div>
+<p>16/12/2026 · Số liệu phân tích tại commit 8134f0b, không tự cập nhật khi dữ liệu thay đổi. Trang chạy ngoại tuyến. Các liên kết đến mã, tài liệu và báo cáo local cần giữ đúng vị trí trong repo.</p>
+</footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const nf=new Intl.NumberFormat('vi-VN');
+const fmt=x=>nf.format(x);
+const dec=x=>x.toLocaleString('vi-VN',{minimumFractionDigits:1,maximumFractionDigits:1});
+const pct=n=>(100*n/681).toLocaleString('vi-VN',{minimumFractionDigits:2,maximumFractionDigits:2})+'%';
+const routes=[
+['EN + VI · Không cần gán nhãn tay',[
+ ['book','Cặp EN–VI','Nguồn truyện','Chọn bản gốc tiếng Anh và bản dịch tiếng Việt có tiêu đề chương tương ứng. Không bắt buộc điền người nói, người nghe cho từng đoạn.','Nếu chỉ có EN','Dịch ở Stage 3 và duyệt ở Stage 4. Không đưa bản dịch máy chưa chốt vào tập train.','run · ingest'],
+ ['check','Kiểm tra','check','Kiểm tra tiêu đề, dải chương và bốn file seed. Hệ thống lưu mã băm nguồn để nhận ra thay đổi trước khi ghi.','Dừng khi thiếu nguồn','Tiêu đề trùng, chương rỗng hoặc thiếu EN hay VI cần được xử lý trước khi căn đoạn.','check --no-db'],
+ ['align','Căn đoạn','align · qa','Ghép các đoạn EN–VI và kiểm tra độ tin cậy, đoạn trống, dấu ngoặc. Một đoạn VI không ghép được với EN sẽ chặn lượt nhập.','Đoạn cần kiểm tra','Thiếu VI, độ tin cậy thấp hoặc dấu ngoặc chưa cân sẽ được đưa vào Excel khi không có lỗi chặn.','align · qa'],
+ ['review','Duyệt Excel','Nếu cần','Chỉ mở workbook khi có mục chờ duyệt. Chọn Chấp nhận, Sửa hoặc Chờ duyệt. Chương sạch đi thẳng đến bước lập kế hoạch.','Giữ lịch sử','Nộp đúng phiên bản bằng resume. Nếu seed thay đổi thì kiểm tra lại từ đầu.','resume --run … --review …'],
+ ['db','Nhập SQL','ingest','Kiểm tra schema và các chương đã có. Khi cho phép ghi, chỉ nhập chương mới trong giao dịch, không ghi đè nhãn cũ.','Ranh giới ghi dữ liệu','Chế độ ngoại tuyến chưa xác minh SQL. Lượt xem trước dừng ở kế hoạch. Lệnh run chờ nhập thành công rồi mới xuất.','ingest --apply · run --apply'],
+ ['prompt','Xuất bundle','Chunk · Prompt','Tách train và val, ghép đoạn thành chunk, chọn nhân vật, thuật ngữ, quy tắc xưng hô và ví dụ. Kiểm tra rò rỉ rồi tạo bundle cho Stage 2.','Điểm cần quyết định','Prompt không nhãn hiện lấy tối đa 32 dòng xưng hô. Xem phần 02 để so các cách chọn.','export · drive_bundle/']
+]],
+['5 workbook · 14 chương · 3.002 đoạn',[
+ ['book','Nhãn cũ','5 workbook','Đọc các workbook gốc, kiểm tra khóa chương–đoạn và trạng thái xác nhận. Giữ toàn bộ nhãn cũ để tái tạo dữ liệu.','Mốc đối chiếu','3.002 cặp khóa duy nhất, khớp với nhãn SQL. Bản clone riêng có thể thiếu các workbook chỉ có trên máy.','replay --no-db'],
+ ['check','Đối chiếu seed','4 file chính','Kiểm tra characters.csv, glossary.csv, pronoun_rules.csv và style_guide.txt. So tên từ nhãn với danh sách nhân vật, kiểm tra khoảng hiệu lực.','Hiện còn 5 tên thiếu','Có thể xem trước, nhưng replay --apply bị chặn khi seed còn vấn đề. Xem phần 03.','seed_checks'],
+ ['align','Bổ sung EN–VI','Tùy chọn','Khi có --chapters, nhập thêm cặp EN–VI chưa gán nhãn. Chương đã có nhãn được ưu tiên và không bị thay bằng dự đoán.','Phân biệt lệnh','prepare --chapters chỉ lọc nhãn Excel. replay --chapters giữ nhãn và chọn thêm chương từ văn bản.','replay --chapters …'],
+ ['review','Kiểm tra lại','Excel nếu cần','Kiểm tra quyết định căn đoạn cho phần bổ sung. Phần nhãn cũ giữ nguyên. Đổi nguồn hoặc seed thì tạo lượt kiểm tra mới.','Làm sạch seed riêng','Đề xuất chỉ để tham khảo. Việc duyệt Excel không tự ghép đề xuất vào CSV gốc.','resume'],
+ ['db','DB chạy lại','SQL riêng','Xác minh CTX_CONN và tên DB đích có đuôi _Replay hoặc _Test. Nạp nhãn, seed, quy tắc và cảnh rồi mới thêm các chương còn thiếu.','Không dùng DB chính','Dừng và hoàn tác giao dịch nếu phát hiện cập nhật khác nhãn đang có. Không tự đặt lại database.','replay --replay-db … --apply'],
+ ['box','So sánh','Bundle riêng','Chạy lại với cùng val, styles=both và scope=chapter. So mã trên cùng đầu vào trước khi thay seed.','Giữ bundle chính','Bản tham chiếu cũ có thêm chương 33 trong val. Cần khớp dải val khi đối chiếu.','output/stage1/replay_export/']
+]],
+['Chỉ lấy bản dịch đã chốt · Cần schema Stage 4',[
+ ['book','Dịch từ EN','Stage 3','Stage 3 dựng gói chờ dịch, nhận bản dịch và giữ thông tin model, lượt chạy, chương cùng ID đoạn.','Chính sách prompt','Stage 3 cần dùng cùng chính sách xưng hô với bundle train.','pending → translation'],
+ ['review','Duyệt dịch','Stage 4','Người duyệt kiểm tra các đoạn, chấp nhận hoặc sửa bản dịch rồi chốt chương trong Stage 4.','Không thay bằng nhãn cũ','Workbook gán nhãn phục vụ huấn luyện không chứa toàn bộ lịch sử duyệt của Stage 4.','Stage 4'],
+ ['db','Kiểm tra SQL','Schema','Kiểm tra các bảng và cột cần thiết trước khi nhận bản đã duyệt.','Đang bị chặn ở DB chính','Lượt kiểm tra gần nhất thiếu ChapterReviewProgress. CLI dừng và chỉ tới migration, không tự chạy migration.','sql/stage4_review.sql'],
+ ['check','Lọc bản chốt','Đúng ID đoạn','Đối chiếu chương, bản dịch và thiết lập prompt. Chỉ nhận chunk đủ đoạn đã chấp nhận hoặc sửa.','Chưa chốt thì loại','Chương đang được duyệt không được quay về bản máy để huấn luyện.','export --include-reviewed'],
+ ['prompt','Dựng mẫu','Kiểm tra val','Loại phần val khỏi train và ví dụ dùng trong train. Không xuất đồng thời bản gốc và bản sửa của cùng chunk.','Xem trước','Bản duyệt dùng thiết lập prompt gắn với lượt dịch. Thiếu dữ liệu cần thiết thì kiểm tra lại manifest.','--review-limit N'],
+ ['box','Công bố','Stage 2','Kiểm tra số mẫu, template và mã băm. Khi cho phép ghi, tạo phiên bản rồi mới thay bundle đang dùng.','Có thể phục hồi','Giữ thư mục previous nếu đã có bản xuất trước đó.','export --include-reviewed --apply']
+]]];
+let route=0,step=0;
+const press=(el,i)=>[...el.querySelectorAll('button')].forEach((btn,j)=>btn.setAttribute('aria-pressed',String(i===j)));
+function setStep(i){
+ step=i;press($('flow'),i);
+ const r=routes[route][1][i];
+ $('stepinfo').innerHTML='<div><span class="micro">Bước '+(i+1)+' / 6</span><h3>'+r[1]+'</h3><p>'+r[3]+'</p></div><aside><h4>'+r[4]+'</h4><p>'+r[5]+'</p><code>'+r[6]+'</code></aside>';
+ $('nextStep').textContent=i===5?'Về bước đầu ↺':'Bước tiếp theo →';
+}
+function setRoute(n){
+ route=n;press($('routes'),n);$('routeInfo').textContent=routes[n][0];
+ $('flow').innerHTML=routes[n][1].map((r,i)=>'<button class="node '+(['review','prompt'].includes(r[0])?'risk':'')+'"><span class="n">0'+(i+1)+'</span><span class="square"><svg aria-hidden="true" class="icon"><use href="#i-'+r[0]+'"/></svg></span><strong>'+r[1]+'</strong><small>'+r[2]+'</small></button>').join('');
+ [...$('flow').children].forEach((b,i)=>b.onclick=()=>setStep(i));setStep(0);
+}
+[...$('routes').children].forEach((b,i)=>b.onclick=()=>setRoute(i));
+$('nextStep').onclick=()=>setStep((step+1)%6);
+$('allRoutes').innerHTML=routes.map(([name,list])=>'<h4>'+name+'</h4><ol>'+list.map(r=>'<li><b>'+r[1]+'. </b>'+r[3]+' '+r[5]+'</li>').join('')+'</ol>').join('');
+setRoute(0);
+// [label, exact hits, cut, mean characters, over-cap chunks, gained, lost, explanation]
+const policies=[
+ ['Cả chương · 32 dòng',464,168,2008,76,0,0,'Hiện tại, 168 lượt có đúng quy tắc trong danh sách nhưng dòng đó đứng sau vị trí 32. Còn 49 lượt không tìm thấy đúng dòng ngay từ đầu.'],
+ ['Cả chương · 40 dòng',520,112,2539,76,56,0,'Nới trần giữ thêm 56 lượt. 49 lượt thiếu ứng viên vẫn chưa được giải quyết.'],
+ ['Cả chương · 48 dòng',532,100,3087,66,68,0,'Tăng trần lên 48 dòng giúp giữ thêm 68 lượt, nhưng kích thước trung bình vượt 3.000 ký tự.'],
+ ['Cả chương · 64 dòng',573,59,4018,66,109,0,'Chỉ hơn phương án ưu tiên 36 đoạn trước 8 lượt đúng, trong khi khối xưng hô gần gấp đôi về số ký tự.'],
+ ['Cả chương · Không giới hạn',632,0,8604,0,168,0,'Ngay cả khi bỏ trần vẫn còn 49 lượt không có đúng ứng viên. Đây là mức tham chiếu để tách lỗi nhận diện khỏi lỗi sắp thứ tự.'],
+ ['Chỉ chunk · 32 dòng',485,19,1675,24,52,31,'Danh sách ngắn hơn, nhưng nhân vật không được gọi tên trong chunk có thể biến mất. 177 lượt không có đúng dòng ngay từ đầu.'],
+ ['12 đoạn trước · 32 dòng',531,30,1874,41,84,17,'Chỉ xét chunk và 12 đoạn liền trước trong cùng chương. Giảm kích thước danh sách nhưng bỏ sót một số quan hệ ở xa.'],
+ ['24 đoạn trước · 32 dòng',552,33,1986,54,99,11,'Chỉ xét chunk và 24 đoạn trước. 96 lượt thiếu quy tắc ngay từ đầu.'],
+ ['Ưu tiên 24 đoạn · 32 dòng',557,75,2116,76,99,6,'Ưu tiên chunk và 24 đoạn ngay trước. Bổ sung từ toàn chương nếu còn chỗ, bỏ các dòng đã chọn.'],
+ ['Ưu tiên 36 đoạn · 32 dòng',565,67,2112,76,102,1,'Ưu tiên nhân vật trong chunk và 36 đoạn liền trước thuộc cùng chương. Nếu chưa đủ 32 dòng, bổ sung các dòng còn lại từ toàn chương. Đây là ứng viên để thử trên chương mới.'],
+ ['Ưu tiên 24 đoạn · 48 dòng',589,43,3157,66,126,1,'Kết hợp ngữ cảnh gần với trần cao hơn. Độ phủ tăng nhưng cần đo số token thật trước khi quyết định.']
+];
+const proposed=9;
+function bar(p){
+ const [label,hit,cut,chars]=p,miss=681-hit-cut;
+ return '<div class="spread bartitle"><span>'+label+'</span><b>'+pct(hit)+'</b></div><div class="bar" aria-hidden="true">'+[hit,cut,miss].map((n,i)=>'<span class="'+['hit','cut','absent'][i]+'" style="width:'+100*n/681+'%">'+(n>=40?n:'')+'</span>').join('')+'</div><p class="smallstat">'+hit+' đúng · '+cut+' bị cắt · '+miss+' thiếu từ đầu · '+fmt(chars)+' ký tự TB</p>';
+}
+function compare(i){
+ const p=policies[i],diff=100*(p[1]-464)/681;
+ $('testBar').innerHTML=bar(p);
+ $('gain').innerHTML='<small>Chênh lệch độ phủ</small><strong>+'+dec(diff)+'</strong><small>điểm phần trăm</small><hr><b>Thêm '+p[5]+' lượt · mất '+p[6]+' lượt</b><p>'+p[4]+'/76 chunk vượt trần. Khối xưng hô '+(p[3]>=2008?'tăng ':'giảm ')+dec(Math.abs(p[3]-2008)*100/2008)+'% ký tự.</p>';
+ $('mechanism').textContent=p[7];
+ [...$('policies').rows].forEach((r,k)=>r.classList.toggle('emph',i===k));
+}
+$('baseBar').innerHTML=bar(policies[0]);
+$('policy').innerHTML=policies.slice(1).map((p,i)=>'<option value="'+(i+1)+'">'+p[0]+(i+1===proposed?' (đề xuất)':'')+'</option>').join('');
+$('policies').innerHTML=policies.map(p=>'<tr>'+[p[0],pct(p[1]),p[2],681-p[1]-p[2],fmt(p[3]),p[4]+'/76'].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');
+$('policy').value=proposed;$('policy').onchange=e=>compare(+e.target.value);compare(proposed);
+const chapters=[[10,104,111,127],[32,58,104,118],[48,125,132,159],[58,121,150,202],[85,56,68,75]];
+$('chapters').innerHTML=chapters.map(([ch,x,y,n])=>'<div class="chrow"><b>Ch. '+ch+'</b><div class="track" aria-hidden="true"><i style="width:'+100*x/n+'%"></i><i style="width:'+100*y/n+'%"></i></div><span>'+x+' → <b>'+y+'</b> / '+n+'</span></div>').join('');
+const cases=[[85,70,'Agent → Kanna',36,17],[10,22,'Sensei → Group',38,30],[10,71,'Wakamo → Sensei',38,27],[58,84,'Sensei → Shiroko',20,45]];
+function showCase(i){
+ press($('examples'),i);
+ const [ch,p,name,x,y]=cases[i];
+ $('example').innerHTML='<strong>'+name+'</strong><div class="scale" aria-hidden="true">'+[x,y].map((r,k)=>'<div class="line"><span class="lbl">'+(k?'Mới':'Cũ')+'</span><span class="dot '+(r>32?'out':'')+'" style="left:'+(r-.5)*2+'%">'+r+'</span></div>').join('')+'<span class="limit">Trần 32</span></div><p class="note '+(y>32?'red':'good')+'">Chương '+ch+', đoạn '+p+'. Từ vị trí '+x+' sang vị trí '+y+'. '+(y>32?'Quy tắc bị loại sau khi đổi thứ tự. Cần đọc lại đoạn này.':'Quy tắc được giữ trong prompt sau khi đổi thứ tự.')+'</p>';
+}
+$('examples').innerHTML=cases.map(c=>'<button>Ch. '+c[0]+' · Đ. '+c[1]+'</button>').join('');
+[...$('examples').children].forEach((b,i)=>b.onclick=()=>showCase(i));showCase(0);
+const people=[
+ ['Agent',85,22,[261,262,265],'Vai trò hoặc nhân vật','Xem các đoạn 66, 67 và 69. Xác định Agent có luôn là cùng một người khi nói với Kanna hay cần giới hạn quy tắc theo cảnh.'],
+ ['Guard',32,1,[294],'Vai trò hoặc nhân vật','Đoạn 6 có Guard là người nghe. Xác minh phạm vi của cách gọi “em” từ Sensei trước khi dùng cho mọi người gác.'],
+ ['Saori, Shiroko',32,1,[243],'Nhóm người nghe','Ở đoạn 27, Sensei nói với cả hai người. Giữ nghĩa của nhóm và đối chiếu thứ tự tên khi chuẩn hóa.'],
+ ['Sensei, Shiroko',48,1,[273],'Nhóm người nghe','Đoạn 26 có Mika gọi “hai người”. Tránh tách quan hệ với cả nhóm thành hai lượt hội thoại riêng.'],
+ ['Soul Arisu',48,6,[291,292,293],'Cần xác minh danh tính','Xem các đoạn 149, 156 và 162. Xác minh đây là thực thể riêng hay một trạng thái của Alice. Chưa tự động gộp với bí danh Arisu.']
+];
+function person(i){
+ const [name,ch,n,rows,type,hint]=people[i];
+ press($('names'),i);[...$('names').rows].forEach((r,j)=>r.classList.toggle('chosen',i===j));
+ $('person').innerHTML='<span class="micro">'+type+'</span><h3>'+name+'</h3><p>'+hint+'</p><p class="muted"><code>pronoun_rules.csv</code><br>Dòng '+rows.join(', ')+' · Chương '+ch+' · '+n+' đoạn</p>';
+}
+$('names').innerHTML=people.map(([name,ch,n,rs])=>'<tr><td><button>'+name+'</button></td><td>'+ch+'</td><td>'+n+'</td><td>'+rs.length+'</td></tr>').join('');
+[...$('names').querySelectorAll('button')].forEach((b,i)=>b.onclick=()=>person(i));person(0);
+$('allNames').innerHTML='<ul>'+people.map(([name,ch,n,r,t,h])=>'<li><b>'+name+' · dòng '+r.join(', ')+'</b> — '+h+'</li>').join('')+'</ul>';
+document.querySelectorAll('.mobiletable').forEach(t=>[...t.tBodies[0].rows].forEach(r=>[...r.cells].forEach((c,i)=>c.dataset.col=t.tHead.rows[0].cells[i].textContent)));
+const choices=[
+ ['Ưu tiên 36 đoạn trước, giữ trần 32 dòng','Bổ sung từ cả chương khi còn chỗ. So với cách hiện tại trên chương mới.'],
+ ['Đo token bằng Gemma-4-E4B','So 32, 40 và 48 dòng sau khi đo chi phí, độ phủ và chất lượng dịch.'],
+ ['Thử nhận diện bí danh đã xác nhận','Đánh dấu trường hợp mơ hồ để kiểm tra thủ công.'],
+ ['Dùng seed đã chốt làm nguồn chuẩn','Tôi tự xử lý nội dung và giữ riêng phiên bản trước khi làm sạch.'],
+ ['Bảo toàn nhãn và nhân vật lịch sử','Giữ khả năng đọc Excel cũ. Báo tên thiếu và đối chiếu trước khi nhập.'],
+ ['Tách đề xuất, bản sao và cache khỏi seed chính','Kiểm tra các nơi dùng đường dẫn cũ trước khi chuyển file.'],
+ ['Đưa kiểm tra seed vào dashboard và Excel','Hiển thị khác biệt SQL, quy tắc trống và chương bị ảnh hưởng.']
+];
+$('choices').innerHTML=choices.map(([title,hint])=>'<label class="choice"><input type="checkbox"><span><strong>'+title+'</strong><small>'+hint+'</small></span></label>').join('');
+const inputs=[...$('choices').querySelectorAll('input')];
+function selected(){return choices.filter((_,i)=>inputs[i].checked)}
+function update(){
+ const n=selected().length;
+ $('count').textContent='Đã chọn '+n+'/7';$('draft').disabled=!n;$('clear').disabled=!n;
+ $('feedback').hidden=true;$('copied').textContent='';
+}
+$('choices').onchange=update;$('clear').onclick=()=>{inputs.forEach(c=>c.checked=false);update()};update();
+$('draft').onclick=()=>{
+ $('reply').value='Các phương án Stage 1 mình muốn thử\n'+selected().map(([title,hint])=>'• '+title+'. '+hint).join('\n')+'\nMình tự làm sạch seed. Các mục còn lại để sau.';
+ $('feedback').hidden=false;$('reply').focus();
+};
+$('copy').onclick=async()=>{
+ const field=$('reply');field.select();
+ let ok=false;
+ try{await navigator.clipboard.writeText(field.value);ok=true}catch{try{ok=document.execCommand('copy')}catch{}}
+ $('copied').textContent=ok?'Đã sao chép.':'Nhấn Ctrl+C để sao chép.';
+};
+const nav=[...document.querySelectorAll('.nav a')];
+function highlight(){
+ let k=0;nav.forEach((a,i)=>{if($(a.hash.slice(1)).getBoundingClientRect().top<150)k=i});
+ if(window.innerHeight+window.scrollY>=document.documentElement.scrollHeight-3)k=nav.length-1;
+ nav.forEach((a,i)=>{a.classList.toggle('on',i===k);if(i===k)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')});
+}
+window.addEventListener('scroll',highlight,{passive:true});highlight();
+let closed=[];
+window.addEventListener('beforeprint',()=>{closed=[...document.querySelectorAll('details:not([open])')];closed.forEach(d=>d.open=true)});
+window.addEventListener('afterprint',()=>closed.forEach(d=>d.open=false));
+$('print').onclick=()=>window.print();
+</script>
+</body>
+</html>

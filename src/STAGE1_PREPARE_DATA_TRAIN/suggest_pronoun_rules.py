@@ -35,6 +35,7 @@ if _HERE not in sys.path:
 
 from auto_label import load_gemini
 from extract_seed import append_csv
+import seed_layout
 from stage1 import parse_chapters
 from steps.step1_read_excel import MODES, STATES, read_rows
 from steps.step4_seed_lookup import read_csv
@@ -406,9 +407,13 @@ def _is_valid_char_or_group(name, valid_names):
 
 def apply_rule_suggestions(seed_dir, suggestions, chars):
     rules_path = os.path.join(seed_dir, "pronoun_rules.csv")
-    review_path = os.path.join(seed_dir, "pronoun_rules_review.csv")
+    review_path = seed_layout.proposal(seed_dir, "pronoun_rules_review.csv")
     valid_names = {c["name"] for c in chars if (c.get("name") or "").strip()}
     existing = read_csv(rules_path) if os.path.exists(rules_path) else []
+    pending = seed_layout.proposal(seed_dir, "pronoun_rules.csv")
+    if pending != rules_path and os.path.isfile(pending):
+        existing.extend(read_csv(pending))
+    rules_path = pending
     have_keys = {_rule_key(r) for r in existing}
 
     to_add, to_review, dup_cnt = [], [], 0
@@ -486,7 +491,7 @@ def main():
     ap.add_argument("--out", help="tuỳ chọn: ghi báo cáo chi tiết ra file .md")
     a = ap.parse_args()
 
-    seed_cache_dir = os.path.join(a.seed, "llm_cache")
+    seed_cache_dir = seed_layout.cache(a.seed)
     os.makedirs(seed_cache_dir, exist_ok=True)
     last_preview_path = os.path.join(seed_cache_dir, "last_pronoun_suggestions.json")
 

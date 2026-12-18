@@ -141,6 +141,7 @@ def index_labeled_paras(labeled_recs):
 def score_output(rec, out_text, labeled_index=None):
     got, flags = PT.parse_output(out_text, rec["paras"])
     sims, pron_checked, pron_bad = [], 0, []
+    pron_review, reference_pron_review = [], []
     ch = rec.get("chapter")
     for p, gold in zip(rec["paras"], rec["target"]):
         txt = got.get(p["id"])
@@ -158,14 +159,23 @@ def score_output(rec, out_text, labeled_index=None):
             line = QA.find_rule_line(prons, lp["speaker"], lp.get("listener"), lp["mode"], lp.get("state"))
             if line:
                 pron_checked += 1
-                bad = QA.violations(txt, line.get("self"), line.get("address"), line.get("refer"))
-                if bad:
-                    pron_bad.append({"id": p["id"], "para": lp.get("para"), "speaker": lp["speaker"],
-                                     "tokens": bad, "text": txt[:120]})
+                args = (line.get("self"), line.get("address"), line.get("refer"))
+                checks = dict(source=p.get("text"), mode=lp["mode"], alternatives=lp.get("qa_pairs", ()))
+                review = QA.review_pronouns(txt, *args, **checks)
+                reference = QA.review_pronouns(gold, *args, **checks)
+                ident = {"id": p["id"], "para": lp.get("para"), "speaker": lp["speaker"]}
+                if review["violations"]:
+                    pron_bad.append(dict(ident, tokens=review["violations"], text=txt[:120]))
+                if review["role_suspicions"]:
+                    pron_review.append(dict(ident, cues=review["role_suspicions"], text=txt[:120]))
+                if reference["violations"] or reference["role_suspicions"]:
+                    reference_pron_review.append(dict(ident, tokens=reference["violations"],
+                                                      cues=reference["role_suspicions"], text=gold[:120]))
     return {"chapter": rec["chapter"], "para_start": rec["para_start"], "flags": flags,
             "para_ok": "para_mismatch" not in flags and "empty_para" not in flags,
             "mean_sim": (sum(sims) / len(sims)) if sims else 0.0, "pron_checked": pron_checked,
-            "pron_bad": pron_bad, "output": out_text}
+            "pron_bad": pron_bad, "pron_review": pron_review, "reference_pron_review": reference_pron_review,
+            "output": out_text}
 
 
 def summarize(results):
@@ -177,6 +187,8 @@ def summarize(results):
             "think_tag": sum("think_tag" in r["flags"] for r in results),
             "mean_similarity_to_gold": round(sum(r["mean_sim"] for r in results) / n, 4) if n else None,
             "pronoun_checked": checked, "pronoun_violations": bad,
+            "pronoun_role_suspicions": sum(len(r.get("pron_review", [])) for r in results),
+            "pronoun_reference_warnings": sum(len(r.get("reference_pron_review", [])) for r in results),
             "pronoun_violation_rate": round(bad / checked, 4) if checked else None}
 
 

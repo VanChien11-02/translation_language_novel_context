@@ -5,8 +5,8 @@ ctx.py - pipeline Stage 1.5 -> DB -> file train / pending_chunks
   python ctx.py init-db [--full]                DB trống: --full (sql/020). DB v2 sẵn có: patch (sql/001). SQLite: tạo schema chạy thử
   python ctx.py check-db                        kiểm tra bảng/cột cần thiết
   python ctx.py import-annotations FILE.xlsx    Excel đã gán nhãn -> ChapterParagraphs (+ Chapters, Characters)
-  python ctx.py sync-seeds                      seed/*.csv|txt -> Characters, PronounRules, GlossaryTerms, ChapterScenes, StyleGuide
-  python ctx.py build-context                   sinh ChapterScenes (khung), StoryEvents từ nhãn
+  python ctx.py sync-seeds                      seed/*.csv|txt -> Characters, PronounRules, GlossaryTerms, StyleGuide
+  python ctx.py build-context                   sinh StoryEvents từ nhãn
   python ctx.py qa-rules                        đối chiếu bản dịch với PronounRules, liệt kê rule còn thiếu
   python ctx.py export-train --out DIR          xuất train.jsonl / val.jsonl (mức chunk, đúng template v1)
   python ctx.py import-model --file model_info.json [--activate]   ghi adapter vừa train vào ModelVersions
@@ -84,7 +84,6 @@ REQUIRED = {
     "StoryEvents": ["EventId", "BookId", "ChapterId", "EventType", "ChapterNumber", "ParaIndex", "AffectsPronouns"],
     "StoryEventCharacters": ["EventId", "BookId", "CharacterId", "EffectState"],
     "GlossaryTerms": ["TermId", "BookId", "SourceTerm", "TargetTerm", "DoNotTranslate", "Variants"],
-    "ChapterScenes": ["SceneId", "ChapterId", "SceneIndex", "StartPara", "EndPara", "Location", "Mood"],
     "ModelVersions": ["ModelVersionId", "BaseModel", "AdapterPath", "TemplateVersion", "TrainSetHash", "TrainExamples",
                       "Hyperparams", "EvalResult", "IsActive"],
     "TranslationJobs": ["JobId", "BookId", "ChapterId", "TemplateVersion", "JobStatus", "PendingFile", "ResultFile",
@@ -368,17 +367,6 @@ def cmd_sync_seeds(db, seed_dir=None):
                             "Priority": 0 if state == "*" else 10}, "RuleId")
         stat["pronoun_rules"][how] += 1
 
-    for r in read_csv(os.path.join(seed_dir, "scenes.csv")):
-        ch = int(r["chapter"])
-        end = int(r["end_para"]) if r.get("end_para") else None
-        filled = r.get("confirmed", "").upper() == "Y"
-        _, how = db.upsert("ChapterScenes", {"ChapterId": s.chapter(ch), "SceneIndex": int(r["scene_index"])},
-                           {"BookId": s.book_id, "StartPara": int(r["start_para"]), "EndPara": end,
-                            "Location": nz(r.get("location")), "TimeOfDay": nz(r.get("time")), "Mood": nz(r.get("mood")),
-                            "SummaryVI": nz(r.get("summary")),
-                            "ReviewStatus": "confirmed" if filled else "suggested"}, "SceneId",
-                           insert_only={"CreatedAt": now})
-        stat["scenes"][how] += 1
     db.commit()
     for k, v in stat.items():
         print(f"  {k:15s} thêm {v['inserted']}, cập nhật {v['updated']}, không đổi {v['unchanged']}")
@@ -396,7 +384,7 @@ class World:
         self.chars = {}
         self.char_by_name = {}
         for r in db.q(f"SELECT CharacterId, Name, Gender, CharacterKind, DisplayNameVI, ThirdPersonPronoun, "
-                      f"SpeechStyle FROM {t('Characters')} WHERE BookId = ?", [self.book_id]):
+                      f"SpeechStyle FROM {t('Characters')} WHERE BookId = ? AND ReviewStatus <> 'rejected'", [self.book_id]):
             self.chars[r["CharacterId"]] = r
             self.char_by_name[r["Name"]] = r
         # quy tắc xưng hô đã duyệt
@@ -418,13 +406,6 @@ class World:
             cs = (r["TermType"] == "sfx")
             r["rx"] = [word_rx(f, 0 if cs else re.I) for f in forms]
             self.glossary.append(r)
-        # cảnh
-        self.scenes = defaultdict(list)
-        for r in db.q(f"SELECT c.ChapterNumber, s.SceneIndex, s.StartPara, s.EndPara, s.Location, s.TimeOfDay, "
-                      f"s.Mood, s.SummaryVI FROM {t('ChapterScenes')} s JOIN {t('Chapters')} c "
-                      f"ON c.ChapterId = s.ChapterId WHERE s.BookId = ? ORDER BY c.ChapterNumber, s.SceneIndex",
-                      [self.book_id]):
-            self.scenes[r["ChapterNumber"]].append(r)
         # sự thật theo thời gian (không bắt buộc)
         self.facts = []
         if db.table_exists("ContextFacts") and "StartChapter" in db.columns("ContextFacts"):
@@ -468,47 +449,11 @@ class World:
                 return max(hit, key=lambda r: (r["prio"], r["start"]))
         return None
 
-    def scene_for(self, ch, para):
-        for sc in self.scenes.get(ch, []):
-            if sc["StartPara"] <= para and (sc["EndPara"] is None or para < sc["EndPara"]):
-                return sc
-        return None
-
-
 # --------------------------------------------------------------------------- 4. build-context (sinh dữ liệu dẫn xuất)
 def cmd_build_context(db, out_dir="out"):
-    os.makedirs(out_dir, exist_ok=True)
     w = World(db)
     s = Session(db)
     now = utcnow()
-    # --- khung ChapterScenes từ scene_break
-    created, todo = 0, []
-    for ch, ps in w.paras.items():
-        starts = [p["para"] for p in ps if p["brk"] or p["para"] == ps[0]["para"]]
-        starts = sorted(set(starts))
-        for i, st in enumerate(starts):
-            en = starts[i + 1] if i + 1 < len(starts) else None
-            ex = db.q(f"SELECT SceneId, StartPara, EndPara, Location, Mood, ReviewStatus FROM {db.t('ChapterScenes')} "
-                      f"WHERE ChapterId = ? AND SceneIndex = ?", [s.chapter(ch), i + 1])
-            if not ex:
-                db.insert("ChapterScenes", {"BookId": s.book_id, "ChapterId": s.chapter(ch), "SceneIndex": i + 1,
-                                            "StartPara": st, "EndPara": en, "ReviewStatus": "suggested",
-                                            "CreatedAt": now}, "SceneId")
-                created += 1
-                ex = [{"Location": None, "Mood": None}]
-            else:
-                e = ex[0]
-                if (e["StartPara"], e["EndPara"]) != (st, en):
-                    if e["ReviewStatus"] == "confirmed":
-                        print(f"  ! ch.{ch} cảnh {i+1}: biên trong DB ({e['StartPara']}-{e['EndPara']}) khác nhãn "
-                              f"scene_break ({st}-{en}); cảnh đã confirmed nên KHÔNG tự sửa")
-                    else:
-                        db.x(f"UPDATE {db.t('ChapterScenes')} SET StartPara = ?, EndPara = ? WHERE SceneId = ?",
-                             [st, en, e["SceneId"]])
-            if all(p["lab"] for p in ps) and (not ex[0].get("Location") or not ex[0].get("Mood")):
-                todo.append({"chapter": ch, "scene_index": i + 1, "start_para": st, "end_para": en or "",
-                             "location": ex[0].get("Location") or "", "time": "", "mood": ex[0].get("Mood") or "",
-                             "summary": "", "confirmed": ""})
     # --- sự kiện đổi xưng hô từ nhãn
     ev_new = ev_total = 0
     last_state, last_rule = {}, {}      # theo (speaker, listener, mode), giữ qua các chương
@@ -549,13 +494,7 @@ def cmd_build_context(db, out_dir="out"):
                 db.x(f"INSERT INTO {db.t('StoryEventCharacters')} (EventId, BookId, CharacterId, EffectState) "
                      f"VALUES (?, ?, ?, ?)", [eid, s.book_id, p["spk_id"], p["state"]])
     db.commit()
-    print(f"ChapterScenes: tạo mới {created}. StoryEvents (pronoun_shift): {ev_total} điểm đổi xưng hô, mới {ev_new}.")
-    if todo:
-        path = os.path.join(out_dir, "scenes_to_fill.csv")
-        write_csv(path, todo, ["chapter", "scene_index", "start_para", "end_para", "location", "time", "mood",
-                               "summary", "confirmed"])
-        print(f"  {len(todo)} cảnh còn thiếu địa điểm/cảm xúc -> điền vào seed/scenes.csv (mẫu: {path}), "
-              f"đặt confirmed=Y rồi chạy lại sync-seeds")
+    print(f"StoryEvents (pronoun_shift): {ev_total} điểm đổi xưng hô, mới {ev_new}.")
 
 
 # --------------------------------------------------------------------------- 5. dựng chunk + context
@@ -635,16 +574,6 @@ def _glossary_block(w, text):
     return gloss
 
 
-def _scene_block(w, ch, p0):
-    sc = w.scene_for(ch, p0)
-    scene = {}
-    if sc:
-        scene = {"location": sc["Location"] or "-", "time": sc["TimeOfDay"] or "-", "mood": sc["Mood"] or "-"}
-        if sc["SummaryVI"]:
-            scene["summary"] = sc["SummaryVI"]
-    return scene
-
-
 def _facts_block(w, ids, pstart, pend):
     return [f["FactText"] for f in w.facts
             if f["start"] < pend and (f["end"] is None or f["end"] > pstart)
@@ -660,7 +589,6 @@ def _rule_line(w, r):
 
 def build_context_labeled(w, chunk):
     """Context khi chunk ĐÃ gán nhãn tay: chọn rule chính xác theo (speaker, listener, state) từng đoạn."""
-    ch, p0 = chunk[0]["chapter"], chunk[0]["para"]
     text = "\n".join(p["source"] for p in chunk)
     pstart, pend = chunk[0]["pos"], chunk[-1]["pos"] + 1
     ids = []
@@ -696,7 +624,7 @@ def build_context_labeled(w, chunk):
             continue
         seen.add(rule["RuleId"])
         pron.append(_rule_line(w, rule))
-    ctx = {"style_guide": w.style_guide, "scene": _scene_block(w, ch, p0), "characters": _person_block(w, ids),
+    ctx = {"style_guide": w.style_guide, "scene": {}, "characters": _person_block(w, ids),
            "pronouns": pron, "glossary": _glossary_block(w, text), "facts": _facts_block(w, ids, pstart, pend)}
     return ctx, missing
 
@@ -749,7 +677,7 @@ def build_context_unlabeled(w, chunk):
             pron.append({"speaker": C.NARRATOR, "listener": r["Name"], "mode": "narration", "state": "-",
                          "refer": r["ThirdPersonPronoun"]})
     pron += [_rule_line(w, r) for r in cands]
-    ctx = {"style_guide": w.style_guide, "scene": _scene_block(w, ch, p0), "characters": _person_block(w, ids),
+    ctx = {"style_guide": w.style_guide, "scene": {}, "characters": _person_block(w, ids),
            "pronouns": pron, "glossary": _glossary_block(w, text), "facts": _facts_block(w, ids, pstart, pend)}
     return ctx, []
 

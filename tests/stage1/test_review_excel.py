@@ -5,7 +5,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from src.STAGE1_PREPARE_DATA_TRAIN.review_excel import read_review, write_review
+from src.STAGE1_PREPARE_DATA_TRAIN.pipeline.review_excel import read_review, write_review
 
 
 def issue(ident="A1", kind="alignment", **overrides):

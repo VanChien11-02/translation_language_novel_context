@@ -23,10 +23,12 @@ Dùng thử:
 """
 import argparse
 import csv
+import json
 import os
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _STAGE1_DIR = os.path.abspath(os.path.join(_HERE, ".."))
@@ -40,6 +42,7 @@ import para_mode as PM  # noqa: E402
 from step3_import_db import BOOK_KEY, clean, get_book_id, get_or_create_chapter, one, sha  # noqa: E402
 
 DEFAULT_MAX_RISK = 0.15
+REVIEWED_PARAGRAPHS = Path(_STAGE1_DIR).parents[1] / "data/transfer_and_annotation/stage1_reviewed_paragraphs.json"
 DEFAULT_STATUS = "reviewed"
 STATUSES = ("new", "annotated", "translating", "translated", "reviewed", "completed")
 
@@ -134,14 +137,20 @@ def align_chapters(src_ch, tgt_ch, chapters, max_risk=DEFAULT_MAX_RISK):
 
 # ---------------------------------------------------------------- hàng ghi vào DB
 def to_db_rows(rows, known_names):
+    reviewed = json.loads(REVIEWED_PARAGRAPHS.read_text(encoding="utf-8")) if REVIEWED_PARAGRAPHS.is_file() else {}
     out = []
     for r in rows:
         src = clean(r["source_en"])
         if src is None:
             raise ValueError(f"chương {r['chapter']} đoạn {r['para']}: đoạn gốc rỗng")
-        out.append(dict(chapter=int(r["chapter"]), para=int(r["para"]), source_en=src, target_vi=clean(r["target_vi"]),
-                        mode=PM.guess_mode(src, known_names), scene_break=1 if r["scene_break"] else 0,
-                        conf=r["conf"], flags=("; ".join(r["flags"])[:400] or None)))
+        target = clean(r["target_vi"])
+        item = dict(chapter=int(r["chapter"]), para=int(r["para"]), source_en=src, target_vi=target,
+                    mode=PM.guess_mode(src, known_names), scene_break=1 if r["scene_break"] else 0,
+                    conf=r["conf"], flags=("; ".join(r["flags"])[:400] or None))
+        patch = reviewed.get(f"{item['chapter']}:{item['para']}")
+        if patch and patch["original"] == [sha(src), sha(target or "")]:
+            item.update(patch["fields"])
+        out.append(item)
     return out
 
 

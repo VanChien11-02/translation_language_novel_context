@@ -45,7 +45,7 @@ from steps import step10_unlabeled as S10
 from steps import step10b_rule_coverage as B
 from steps.step3_import_db import BOOK_KEY, get_book_id
 from steps.step7_chunking import chunk_paras
-from steps.step9_context import NO_LISTENER, PT, load_world, parse_names, word_rx
+from steps.step9_context import NO_LISTENER, PT, load_world, parse_names, has_pronouns, character_mentions
 
 PROTAGONIST = "Sensei"
 FAR = 10 ** 9
@@ -84,9 +84,7 @@ def scope_items(chunks, index, i, spec):
 
 def mention_sets(w, paras):
     """Với mỗi đoạn: tập CharacterId (người) được nhắc tên nguyên từ trong đoạn đó."""
-    people = [c for c in w["chars"].values() if c["kind"] == "person"]
-    rx = {c["id"]: word_rx(c["name"]) for c in people}
-    return [{cid for cid, r in rx.items() if r.search(p["source"])} for p in paras]
+    return [{cid for _, cid in character_mentions(w["chars"].values(), p["source"])} for p in paras]
 
 
 def nearest_mentions(items, mentions):
@@ -163,6 +161,8 @@ def build_lines(w, chunk, scope_text, near, open_ids=False, order_mode="first", 
         if spk not in idset:
             continue
         for r in rs:
+            if not has_pronouns(r):
+                continue
             if r["listener"] is not None and r["listener"] not in idset:
                 continue
             if r["start"] < pend and (r["end"] is None or r["end"] > pstart):

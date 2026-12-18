@@ -6,8 +6,8 @@ from pathlib import Path
 import re
 from uuid import uuid4
 
-import dashboard
-import review_excel
+from . import dashboard
+from . import review_excel
 
 
 def read(path):
@@ -30,16 +30,24 @@ def fingerprint(cfg, cmd):
         for name in ("characters.csv", "glossary.csv", "pronoun_rules.csv", "style_guide.txt"):
             paths[f"seed/{name}"] = Path(cfg["seed_dir"]) / name
         rules = cmd == "suggest" and cfg.get("suggestions") == "rules"
-        if cmd in ("replay", "prepare") or rules:
+        if cmd in ("replay", "prepare", "audit-seed") or rules:
             paths.update({f"workbook/{i}": Path(p) for i, p in enumerate(cfg["xlsx"], 1)})
-        if not rules and (cmd not in ("replay", "prepare") or (cmd == "replay" and cfg["chapters"])):
+        if cmd != "audit-seed" and not rules and (cmd not in ("replay", "prepare") or (cmd == "replay" and cfg["chapters"])):
+            from step13_ingest import REVIEWED_PARAGRAPHS
+
             paths.update(en=Path(cfg["en"]), vi=Path(cfg["vi"]))
+            if REVIEWED_PARAGRAPHS.is_file():
+                paths["reviewed_paragraphs"] = REVIEWED_PARAGRAPHS
     hashes = {}
     for name, path in paths.items():
         if not path.is_file():
             raise ValueError(f"Thiếu đầu vào {name} tại {path}")
         hashes[name] = sha256(path.read_bytes()).hexdigest()
     return hashes, sha256(serialize([cmd, cfg, hashes]).encode()).hexdigest()
+
+
+def seed_digest(hashes):
+    return sha256(serialize({k: v for k, v in hashes.items() if k.startswith("seed/")}).encode()).hexdigest()
 
 
 def guard_paths(cfg, default_seed):

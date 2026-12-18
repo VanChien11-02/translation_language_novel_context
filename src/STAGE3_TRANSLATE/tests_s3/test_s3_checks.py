@@ -18,6 +18,18 @@ GOOD = "[P1] “Thầy ơi, thầy có sao không ạ?” Arona khẽ hỏi.\n[P
 
 
 class Structure(unittest.TestCase):
+    def test_dialogue_uses_context_and_is_review_only(self):
+        rec = make_rec(['"I am serious." Koharu told Hanako.'], ["speech"],
+                       characters=[{"name": "Hanako"}, {"name": "Koharu"}])
+        rec["context"]["pronouns"] = [
+            dict(speaker="Koharu", listener="Hanako", mode="speech", state="*", self="em", address="chị")]
+        out = K.check_output(rec, "[P1] “Chị nghiêm túc.” Koharu nói với Hanako.")
+        self.assertIn("dialogue_review", out["soft"])
+        self.assertEqual(out["details"]["dialogue_review"][0]["hint"]["speaker"], "Koharu")
+        self.assertEqual(K.rank(out), (0, 0, 0))
+        good = K.check_output(rec, "[P1] “Em nghiêm túc.” Koharu nói với Hanako.")
+        self.assertNotIn("dialogue_review", good["flags"])
+
     def test_clean_output_has_no_flags(self):
         r = K.check_output(REC, GOOD)
         self.assertEqual(r["flags"], [])

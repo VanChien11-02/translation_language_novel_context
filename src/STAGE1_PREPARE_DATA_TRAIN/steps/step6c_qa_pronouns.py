@@ -24,11 +24,12 @@ for _d in (STAGE1_DIR, SHARED_DIR):
         sys.path.insert(0, _d)
 
 import pronoun_qa as QA
+import dialogue_qa
 from check_chapter_files import CH_SRC, CH_TGT, LOOKS_SRC, LOOKS_TGT, read_paras, split
 from steps.step1_read_excel import read_rows
 from steps.step4_seed_lookup import read_csv
 from steps.step5_pronoun_rules import pos
-from steps.step9_context import parse_names, word_rx
+from steps.step9_context import has_pronouns, parse_names, word_rx
 
 NEEDS_RULE = ("speech", "thought")
 
@@ -95,7 +96,18 @@ def rows_from_txt(en_path, vi_path):
 
 
 # ---------------------------------------------------------------- Chế độ 1: QA bản dịch gold (có nhãn)
-def run_labeled_qa(rows, rules, skip_unconfirmed=True):
+def load_qa_pairs(path):
+    """Index explicit exceptions by paragraph and roles. Do not add them to the prompt."""
+    pairs = defaultdict(list)
+    for r in read_csv(path):
+        key = (int(r["chapter"]), int(r["para"]), r["speaker"], r["listener"], r["mode"])
+        if not (r["self"] and r["address"] or r["mode"] == "thought" and r["self"]):
+            raise ValueError(f"Cặp xưng hô chưa đầy đủ ở {key}")
+        pairs[key].append((r["self"], r["address"]))
+    return pairs
+
+
+def run_labeled_qa(rows, rules, skip_unconfirmed=True, qa_pairs=None):
     checked, missing, viols = 0, Counter(), []
     for r in rows:
         if skip_unconfirmed and str(r.get("confirmed") or "").strip().upper() != "Y":
@@ -111,15 +123,18 @@ def run_labeled_qa(rows, rules, skip_unconfirmed=True):
         lst = str(r.get("listener") or "").strip()
         state = str(r.get("state") or "normal").strip()
         rule = resolve_csv_rule(rules, spk, lst, mode, state, pos(ch, pa))
-        if not rule:
+        if not rule or not has_pronouns(rule):
             missing[(spk, lst or "(trống)", mode, state)] += 1
             continue
         checked += 1
-        bad = QA.violations(tvi, rule.get("self"), rule.get("address"), rule.get("refer"), strict_roles=True)
-        if bad:
+        review = QA.review_pronouns(tvi, rule.get("self"), rule.get("address"), rule.get("refer"),
+                                    source=r.get("source_en"), mode=mode,
+                                    alternatives=(qa_pairs or {}).get((ch, pa, spk, lst, mode), ()))
+        if review["violations"] or review["role_suspicions"]:
             viols.append(dict(ch=ch, para=pa, spk=spk, lst=lst or "-", mode=mode, state=state,
-                              bad=bad, self=rule.get("self") or "-", addr=rule.get("address") or "-",
-                              target=tvi))
+                              bad=review["violations"], roles=review["role_suspicions"],
+                              self=rule.get("self") or "-", addr=rule.get("address") or "-",
+                              source=r.get("source_en") or "", target=tvi))
     return checked, missing, viols
 
 
@@ -217,6 +232,46 @@ def run_unlabeled_qa(rows, chars, rules, gloss):
     return checked, pron_flags, typo_flags
 
 
+def dialogue_report(rows, chars, rules, *, labeled=False, qa_pairs=None):
+    """Run EN attribution first, then compare with translations and optional confirmed labels."""
+    names = [c["name"] for c in chars if (c.get("kind") or "person") == "person"]
+    chapters = defaultdict(list)
+    for r in rows:
+        chapters[int(r["chapter"])].append(r)
+    totals, findings = Counter(), []
+    for ch, chapter in sorted(chapters.items()):
+        def resolve(spk, lst, state, para):
+            rule = resolve_csv_rule(rules, spk, lst, "speech", state, pos(ch, para))
+            return rule if rule and has_pronouns(rule) else None
+
+        chapter.sort(key=lambda r: int(r["para"]))
+        turns = dialogue_qa.review_turns(chapter, names, resolve, labeled=labeled, exceptions=qa_pairs)
+        for row, turn in zip(chapter, turns):
+            hint = turn["hint"]
+            for field in ("speaker", "listener"):
+                if hint.get(field):
+                    totals[field] += 1
+            if hint.get("speaker") and hint.get("listener"):
+                totals["pair"] += 1
+            if hint.get("ambiguous"):
+                totals["ambiguous"] += 1
+            if turn["issues"] or hint.get("ambiguous"):
+                messages = turn["issues"] or ["Dấu hiệu EN mâu thuẫn hoặc có nhiều người nghe"]
+                note = " · ".join(messages)
+                if turn.get("speaker"):
+                    note = f"{turn['speaker']} → {turn['listener'] or '?'} · {note}"
+                if hint.get("evidence"):
+                    note += " · " + ", ".join(hint["evidence"])
+                findings.append(dict(chapter=ch, para=turn["para"], message=note,
+                                     source=row["source_en"], target=row.get("target_vi") or ""))
+    return totals, findings
+
+
+def dialogue_summary(totals, findings):
+    return (f"Gợi ý người nói {totals['speaker']} · Người nghe {totals['listener']} · "
+            f"Đủ hai vai {totals['pair']} · Mơ hồ {totals['ambiguous']} · Cần xem {len(findings)}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--xlsx", help="file Excel annotation_sheet")
@@ -227,6 +282,8 @@ def main():
     ap.add_argument("--unlabeled", action="store_true", help="chạy chế độ kiểm tra thô không dùng nhãn")
     ap.add_argument("--include-unconfirmed", action="store_true", help="kiểm luôn dòng chưa confirmed=Y trong Excel")
     ap.add_argument("--out", help="ghi báo cáo ra file .md")
+    ap.add_argument("--rules", help="CSV quy tắc thử riêng, thay cho pronoun_rules.csv trong seed")
+    ap.add_argument("--qa-pairs", help="CSV ngoại lệ QA theo chương, đoạn và vai cho dữ liệu có nhãn")
     a = ap.parse_args()
 
     if a.xlsx:
@@ -246,18 +303,30 @@ def main():
         rows = [r for r in rows if int(r["chapter"]) in wanted]
 
     chars, rules, gloss = load_seed(a.seed)
+    if a.rules:
+        rules = read_csv(a.rules)
     lines = []
 
+    pairs = load_qa_pairs(a.qa_pairs) if a.qa_pairs and not a.unlabeled else None
     if not a.unlabeled:
-        checked, missing, viols = run_labeled_qa(rows, rules, skip_unconfirmed=not a.include_unconfirmed)
+        checked, missing, viols = run_labeled_qa(
+            rows, rules, skip_unconfirmed=not a.include_unconfirmed,
+            qa_pairs=pairs)
         lines.append("# Báo cáo QA đại từ bản dịch gold (có nhãn)")
-        lines.append(f"- Đã đối chiếu: {checked} đoạn thoại/suy nghĩ có rule | Vi phạm: {len(viols)} | Thiếu rule: {sum(missing.values())}")
-        lines.append("\n## Đoạn có đại từ ngoài rule / sai vai")
+        lines.append(f"- Đoạn có quy tắc {checked} · Cảnh báo theo từ {sum(bool(v['bad']) for v in viols)}"
+                     f" · Nghi đảo vai {sum(bool(v['roles']) for v in viols)} · Thiếu quy tắc {sum(missing.values())}")
+        lines.append("\n## Đoạn bản tham chiếu cần đối chiếu")
         for v in viols:
-            lines.append(f"- [{v['ch']}:{v['para']}] {v['spk']} → {v['lst']} ({v['mode']}, {v['state']}, "
-                         f"rule: {v['self']} / {v['addr']}): **{v['bad']}**\n  - VI: {v['target'][:160]}")
+            lines.append(f"- [{v['ch']}:{v['para']}] {v['spk']} → {v['lst']} · {v['mode']} · {v['state']}"
+                         f" · Xưng {v['self']} · Gọi {v['addr']}")
+            if v["bad"]:
+                lines.append("  - Cảnh báo theo từ · " + ", ".join(v["bad"]))
+            for cue in v["roles"]:
+                role = "tự xưng" if cue["role"] == "self" else "gọi người nghe"
+                lines.append(f"  - Nghi đảo vai · “{cue['token']}” ở vai {role} · Câu {cue['sentence']} · {cue['cue']}")
+            lines.append(f"  - EN · {v['source']}\n  - VI · {v['target']}")
         if not viols:
-            lines.append("(không có vi phạm)")
+            lines.append("Không có cảnh báo.")
         if missing:
             lines.append("\n## Tổ hợp chưa có rule (chỉ tham khảo)")
             for k, n in missing.most_common():
@@ -277,6 +346,11 @@ def main():
         if not typo_flags:
             lines.append("(không có)")
 
+    totals, findings = dialogue_report(rows, chars, rules, labeled=not a.unlabeled, qa_pairs=pairs)
+    lines.extend(["\n## Hội thoại · gợi ý từ EN và cảnh báo mềm", dialogue_summary(totals, findings)])
+    for item in findings:
+        lines.append(f"- [{item['chapter']}:{item['para']}] {item['message']}\n"
+                     f"  - EN · {item['source']}\n  - VI · {item['target']}")
     report = "\n".join(lines)
     print(report)
     if a.out:

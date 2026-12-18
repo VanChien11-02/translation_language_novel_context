@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 try:
-    from src.STAGE1_PREPARE_DATA_TRAIN import dashboard
+    from src.STAGE1_PREPARE_DATA_TRAIN.pipeline import dashboard
 finally:
     sys.path.pop(0)
 

@@ -1,6 +1,6 @@
 from unittest import TestCase
 from unittest.mock import Mock, patch
-import import_plan as db
+from pipeline import import_plan as db
 
 
 class ImportPlan(TestCase):

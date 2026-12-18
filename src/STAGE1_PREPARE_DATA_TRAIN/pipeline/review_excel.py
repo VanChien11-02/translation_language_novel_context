@@ -78,9 +78,16 @@ def _write_sheet(sheet, issues, result):
     _put(sheet["D2"], "Chấp nhận giữ nguyên nội dung. Chọn Sửa và điền giá trị mới khi cần. "
          "Để trống quyết định hoặc chọn Chờ duyệt để tạm dừng. Lưu và đóng Excel trước khi tiếp tục.",
          "E4F2F1")
+    audit = result.get("command") == "audit-seed"
+    if audit:
+        _put(sheet["A2"], "Báo cáo chỉ đọc", "FFF1C2")
+        _put(sheet["D2"], "Đối chiếu rồi sửa bản làm việc riêng. Chạy lại audit-seed để kiểm tra.", "E4F2F1")
+        for col in "GHI":
+            sheet.column_dimensions[col].hidden = True
     for row, height in enumerate((30, 34, 30), 1):
         sheet.row_dimensions[row].height = height
-    for col, label in enumerate(HEADERS, 1):
+    headers = (*HEADERS[:3], "Seed", "SQL / Đối chiếu", *HEADERS[5:]) if audit else HEADERS
+    for col, label in enumerate(headers, 1):
         _put(sheet.cell(3, col), label, "87550C" if 7 <= col <= 9 else "10736E", heading=True)
     for row, issue in enumerate(issues.values(), 4):
         ref = _reference(issue, result)
@@ -88,14 +95,15 @@ def _write_sheet(sheet, issues, result):
         values = (*ref[:6], "", draft.get("value", ""), draft.get("note", ""), *ref[6:])
         sheet.row_dimensions[row].height = 90
         for col, value in enumerate(values, 1):
-            editable = 7 <= col <= 9
+            editable = not audit and 7 <= col <= 9
             color = ("FFF1C2", "FFF7DC") if editable else ("EAF1F6", "F7FAFC")
             _put(sheet.cell(row, col), value, color[row % 2], editable=editable)
     choices = DataValidation(type="list", formula1='"' + ",".join(CHOICES) + '"',
                              allow_blank=True, showErrorMessage=True,
                              error="Chọn một quyết định trong danh sách.")
-    sheet.add_data_validation(choices)
-    choices.add(f"G4:G{sheet.max_row}")
+    if not audit:
+        sheet.add_data_validation(choices)
+        choices.add(f"G4:G{sheet.max_row}")
     sheet.auto_filter.ref = f"A3:M{sheet.max_row}"
     sheet.protection.sheet = True
     sheet.protection.autoFilter = False

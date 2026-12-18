@@ -1,3 +1,5 @@
+> Hướng dẫn công cụ cũ. Xem [sổ tay hiện tại](../STAGE1_RUNBOOK.md) để xác định đúng đường dẫn seed và cấu hình.
+
 # Hướng dẫn: Tiền xử lý Seed, QA Đại từ, Stage 2 Eval & LLM Gán nhãn
 
 Tài liệu này tổng hợp thiết kế, luồng xử lý và cách kiểm thử cho toàn bộ nhóm công cụ hỗ trợ chuẩn bị dữ liệu và kiểm tra chất lượng trong `src\STAGE1_PREPARE_DATA_TRAIN\` và `src\FINE-TUNE_MODEL\`.
@@ -43,7 +45,7 @@ Nguyên tắc cốt lõi: **đo trước khi tin**, ưu tiên **độ chính xá
    - `NewGlossary`: `source`, `target`, `type`, `do_not_translate` (`bool` → `0`/`1`), `variants`, `note`.
    - Có retry tối đa `3` lần (chờ `2s`, `4s`); nếu 1 chương lỗi thì bỏ qua chương đó và liệt kê ở cuối (không làm mất kết quả các chương khác).
 4. **Phân loại an toàn trước khi ghi (`classify_chars`):**
-   - **Ghi vào file chính** (`characters.csv` / `glossary.csv`, tạo bản sao lưu `*.bak` và ghi theo **đúng thứ tự header** hiện có của file):
+   - **Ghi nháp vào thư mục seed_aux/review của dự án** (`characters.csv` / `glossary.csv`, tạo bản sao lưu `*.bak` và ghi theo **đúng thứ tự header** hiện có của file):
      - Nhân vật `person` có tên xuất hiện nguyên văn ≥ 1 lần trong bản gốc.
      - Nhóm `group` có ≥ 2 thành viên đã nằm trong `characters.csv` (hoặc vừa được ghi) và chưa trùng tập thành viên.
      - Thuật ngữ xuất hiện nguyên văn ≥ 1 lần.
@@ -107,7 +109,7 @@ Có 2 chế độ chạy ngay (không cần API, không đụng DB):
    *(Hoặc truyền `--en ... --vi ...` thay cho `--xlsx`.)*
 
 ### 3.3. Nâng cấp Tầng 1 trong `align_clean.py` & `description` trong `characters.csv`
-- Trong [`guess_labels`](align_clean.py):
+- Trong [`guess_labels`](../align_clean.py):
   - **Xóa lịch sử `hist.clear()` khi gặp `scene_break = Y`** (chặn tràn nhân vật qua cảnh mới, như `Ako` tràn sang cảnh `Saori` ở `4:17–23`).
   - **Sửa bẫy `vocative` ngôi 3 cho `Sensei`:** bỏ gán nhầm `listener = Sensei` với các câu hỏi/kể ngôi 3 (`"Where is Sensei?"`, `"Sensei's..."`).
   - **Không suy ngược `state` từ bản dịch VI** và không dùng luật cứng kiểu `"thầy -> Sensei"` (đo thực nghiệm trên Ch.1–2 cho thấy luật cứng đó làm tụt độ chính xác vì học sinh cũng mở câu bằng `"Thầy cần..."`). Đo lại trên `164` đoạn `speech+thought` của Ch.1–2 sau chỉnh sửa cuối: xoá lịch sử khi qua `scene_break` giảm số lần đoán sai (khác rỗng) từ `51` xuống `40` cho `speaker` và từ `66` xuống `36` cho `listener` (đoán đúng `77` speaker, `80` listener; phần còn lại để trống thay vì đoán bừa).
@@ -220,7 +222,7 @@ cd src\STAGE1_PREPARE_DATA_TRAIN
 
 ### 6.3. Các bước chạy cho Chương 3–4 (từ `annotation_sheet.xlsx` đã có)
 
-> **Lưu ý cấu hình:** [`stage1_config.json`](stage1_config.json) hiện trỏ tới `data\chapters_3_10\out\annotation_sheet.xlsx` *(chưa tồn tại)* và `"val": "10"`. Vì vậy khi chạy riêng cho Ch.3–4, cần truyền `--xlsx` và `--val` tường minh ở Bước 5–6 (hoặc sửa lại config).
+> **Lưu ý cấu hình:** [`stage1_config.json`](../stage1_config.json) hiện trỏ tới `data\chapters_3_10\out\annotation_sheet.xlsx` *(chưa tồn tại)* và `"val": "10"`. Vì vậy khi chạy riêng cho Ch.3–4, cần truyền `--xlsx` và `--val` tường minh ở Bước 5–6 (hoặc sửa lại config).
 
 1. **Bước 1 — QA thô trước khi gán nhãn (`steps\step6c_qa_pronouns.py --unlabeled`):** xuất báo cáo ra file `.md` để sửa lỗi chính tả (`Sensi` → `Sensei`, `Perfect` → `Prefect`) và đại từ bất thường (`[4:208] ông`) trong cột `target_vi` của Excel:
    ```powershell
@@ -281,7 +283,7 @@ cd src\STAGE1_PREPARE_DATA_TRAIN
        --seed E:\app\translation_language_novel_context\data\transfer_and_annotation\seed `
        --chapters 3-4
      ```
-   - Tự động gom các tổ hợp còn thiếu rule theo `(speaker, listener, mode)` (bỏ qua cặp `0` đại từ, cảnh báo dòng `speaker == listener`, chỉ ra cả rule cũ thiếu biến thể) rồi xuất gợi ý với `state='*'` bằng `--offline` (0đ) hoặc Gemini (chỉ 1 request cho cả batch, có cache). Khi thêm `--apply`, tool tạo `.bak` và nối dòng nháp vào `pronoun_rules.csv` với cột **`confirmed` để trống** để bạn kiểm lại rồi gõ `Y`:
+   - Tự động gom các tổ hợp còn thiếu rule theo `(speaker, listener, mode)` (bỏ qua cặp `0` đại từ, cảnh báo dòng `speaker == listener`, chỉ ra cả rule cũ thiếu biến thể) rồi xuất gợi ý với `state='*'` bằng `--offline` (0đ) hoặc Gemini (chỉ 1 request cho cả batch, có cache). Khi thêm `--apply`, tool tạo `.bak` và nối dòng nháp vào `seed_aux/review/pronoun_rules.csv` với cột **`confirmed` để trống** để bạn kiểm lại rồi gõ `Y`:
      ```powershell
      # Xem trước offline (0đ) hoặc bỏ --offline để dùng Gemini 1 request
      python suggest_pronoun_rules.py `
@@ -345,7 +347,7 @@ Khi bắt đầu làm đợt Chương 5–10, thực hiện tuần tự 7 bướ
    - Mở Excel rà dòng màu cam + 10% dòng màu xanh, điền `Y` vào cột `confirmed_llm`, lưu và **đóng Excel**.
    - Chạy `python auto_label.py --xlsx ... --seed ... --merge-llm --dry-run` rồi bỏ `--dry-run` để gộp sang cột chính. *(Nếu sửa lại `llm_*` sau khi đã gộp, chỉ cần chạy lại `--merge-llm` là cột chính tự đồng bộ lại, kể cả khi xóa trống `llm_listener`.)*
 6. **Gợi ý rule mới (`suggest_pronoun_rules.py`) & QA ngược chiều (`steps\step6c_qa_pronouns.py`):**
-   - Chạy `python suggest_pronoun_rules.py --xlsx ... --seed ... --chapters 5-10` (hoặc thêm `--offline`), kết quả xem trước tự lưu vào `seed\llm_cache\last_pronoun_suggestions.json`. Sau đó chạy `python suggest_pronoun_rules.py --seed ... --apply` để ghi thẳng từ file xem trước vào `pronoun_rules.csv` mà **không gọi API lần 2**; mở `pronoun_rules.csv` kiểm tra và gõ `Y` vào cột `confirmed`.
+   - Chạy `python suggest_pronoun_rules.py --xlsx ... --seed ... --chapters 5-10` (hoặc thêm `--offline`), kết quả xem trước tự lưu vào `seed_aux\cache\last_pronoun_suggestions.json`. Sau đó chạy `python suggest_pronoun_rules.py --seed ... --apply` để ghi thẳng từ file xem trước vào `seed_aux/review/pronoun_rules.csv` mà **không gọi API lần 2**; mở `pronoun_rules.csv` kiểm tra và gõ `Y` vào cột `confirmed`.
    - Chạy `python steps\step6c_qa_pronouns.py --xlsx ... --seed ... --chapters 5-10` để rà lại lỗi sai vai xưng hô (cho phép `Vi phạm > 0` nếu là ngoại lệ nhắc tới người thứ 3 hoặc trích dẫn đặc biệt).
 7. **Cập nhật `stage1_config.json` (thêm file Excel Ch.5–10 vào danh sách `"xlsx"`, đặt `"val": "10"`) và chạy `stage1.py all`:**
    ```powershell

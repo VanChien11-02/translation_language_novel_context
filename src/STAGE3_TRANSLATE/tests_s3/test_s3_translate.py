@@ -52,6 +52,14 @@ class CheckInputs(unittest.TestCase):
     def test_matching_inputs_pass(self):
         self.assertEqual(self.check(), [])
 
+    def test_old_manifest_matches_legacy_ordering(self):
+        b = bundle()
+        del b["pronoun_config"]["reorder_only_when_truncated"]
+        self.assertEqual(self.check(b), [])
+        b["pronoun_config"]["reorder_only_when_truncated"] = True
+        with self.assertRaisesRegex(C.CompatError, "pronoun_config"):
+            self.check(b)
+
     def test_gemma4_passes_strict_with_its_own_metadata_only(self):
         args, results = adapter_evidence(self.args["adapter_dir"], "gemma-4-e4b")
         results["base_model"] = "gemma-4-e4b"

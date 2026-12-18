@@ -1,12 +1,10 @@
 """Plan imports without DML. Apply in one transaction, never replacing existing chapters."""
-from contextlib import closing, redirect_stdout
-from io import StringIO
-import os
+from contextlib import closing
 import re
 
 import stage1
 import step13_ingest as ingest
-from run_history import fingerprint, issue, step
+from .run_history import fingerprint, issue, step
 
 
 def check_target(name, requested):
@@ -19,15 +17,12 @@ def import_labels(conn, rows, seed, result):
     import step4_seed_lookup
     import step5_pronoun_rules
     import step6_resolve_rules as coverage
-    import step8_scenes
 
     stat, _ = step3_import_db.import_rows(conn, rows)
     if stat["cập nhật"]:
         raise ValueError("Phát hiện nhãn khác dữ liệu hiện có. Dừng để bảo vệ nhãn cũ.")
     step4_seed_lookup.run(conn, seed)
     _, cur, book_id = step5_pronoun_rules.run(conn, seed)
-    with redirect_stdout(StringIO()):
-        step8_scenes.scaffold(cur, book_id, os.devnull)
     total, _, missing, _ = coverage.analyze(coverage.load_paragraphs(cur, book_id),
                                              coverage.load_rules(cur, book_id))
     result["metrics"].update({"Đoạn cần quy tắc": total, "Thiếu quy tắc": sum(missing.values()),
@@ -53,6 +48,10 @@ def execute(cfg, result, labels, plan, apply, previous):
             if errors:
                 raise ValueError("Schema chưa đủ. " + ". ".join(errors))
             book = ingest.get_book_id(cur, ingest.BOOK_KEY)
+            if labels:
+                from .seed_audit import compare_labels, context
+                if compare_labels(labels, context.load_world(cur, book), result):
+                    raise ValueError("Nhãn Excel khác SQL. Đối chiếu bằng audit-seed trước khi nhập.")
             if cfg["include_reviewed"]:
                 from step12_export import load_reviews
                 load_reviews(cur, book, True)

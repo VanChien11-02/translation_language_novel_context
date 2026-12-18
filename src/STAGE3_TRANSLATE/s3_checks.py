@@ -7,7 +7,7 @@ Phân loại cờ:
                                                (glossary_missing, english_leftover, quote_unbalanced, quote_style, length_ratio)
 
 Cờ cứng (cấu trúc và nội dung) kích hoạt chuỗi thử lại; cờ mềm thì không. Mọi ngưỡng nằm trong CheckConfig và là ĐỀ XUẤT,
-cần hiệu chỉnh trên val (xem STAGE3_FIX_LIST mục 4). Xưng hô chưa kiểm ở đây: kiểu không nhãn không có người nói để đối chiếu.
+cần hiệu chỉnh trên val (xem STAGE3_FIX_LIST mục 4). Hội thoại chỉ suy vai từ EN, không sửa bản dịch.
 """
 import re
 from dataclasses import dataclass
@@ -15,12 +15,14 @@ from dataclasses import dataclass
 import s3_common  # noqa: F401  (đưa src/shared vào sys.path)
 import quality_checks as Q
 import translation_qa as TQ
+import dialogue_qa
+import pronoun_qa
 
 STRUCTURAL = ("no_output", "para_mismatch", "empty_para", "think_tag")
 CONTENT_HARD = ("loop_hard", "cjk", "char_run_hard", "length_extreme")
 HARD = STRUCTURAL + CONTENT_HARD
-SOFT = ("loop_soft", "char_run", "numbers", "name_missing", "meaning_check") + tuple(TQ.SOFT)
-QA_VERSION = "2"  # tăng khi đổi logic hoặc ngưỡng QA mặc định
+SOFT = ("loop_soft", "char_run", "numbers", "name_missing", "meaning_check", "dialogue_review") + tuple(TQ.SOFT)
+QA_VERSION = "3"
 
 
 @dataclass(frozen=True)
@@ -199,6 +201,19 @@ def check_output(rec, text, cfg=None):
         modes = [p.get("mode") for p in paras]
         terms = TQ.terms_from_context((rec.get("context") or {}).get("glossary"))
         tq_flags, tq_det = TQ.check_chunk(src_paras, tgt_paras, modes, [None] * len(paras), terms)
+        context = rec.get("context") or {}
+        names = [c["name"] for c in context.get("characters") or [] if c.get("name")]
+        lines = context.get("pronouns") or []
+        rows = [dict(chapter=rec.get("chapter"), para=p.get("para") or i + 1,
+                     source_en=p["text"], target_vi=t)
+                for i, (p, t) in enumerate(zip(paras, tgt_paras))]
+
+        def resolve(speaker, listener, state, para):
+            return pronoun_qa.find_rule_line(lines, speaker, listener, "speech", state)
+
+        for i, turn in enumerate(dialogue_qa.review_turns(rows, names, resolve)):
+            if turn["issues"]:
+                add("dialogue_review", dict(i=i, **turn))
         allow = _leftover_allow(cfg, rec.get("context"))
         for f in tq_flags:
             if f not in TQ.SOFT:
@@ -223,7 +238,7 @@ def check_output(rec, text, cfg=None):
 
 
 def rank(result):
-    """Khoá sắp xếp: nhỏ hơn là tốt hơn. Cấu trúc hỏng tệ hơn lỗi nội dung cứng, rồi tới số cờ mềm ngoài meaning_check."""
+    """Ưu tiên cấu trúc và lỗi cứng. Hai cờ chỉ để đọc lại không đổi thứ tự."""
     n_struct = sum(f in STRUCTURAL for f in result["flags"])
     n_content = sum(f in CONTENT_HARD for f in result["flags"])
-    return (n_struct, n_content, sum(f != "meaning_check" for f in result["soft"]))
+    return (n_struct, n_content, sum(f not in ("meaning_check", "dialogue_review") for f in result["soft"]))

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from dataclasses import asdict
+from unittest.mock import patch
 
 from step9_context import PT          # phải đứng trước: step9 thêm src/shared vào sys.path
 import step9_context as S9
@@ -38,7 +39,13 @@ class ConfigHelpers(unittest.TestCase):
     def test_round_trip(self):
         d = S10.config_to_dict()
         self.assertEqual(d, dict(max_lines=32, open_presence=True, hero_first=True, narrator_local=True,
-                                 protagonist="Sensei"))
+                                 protagonist="Sensei", recent_paragraphs=0, confirmed_aliases=False,
+                                 reorder_only_when_truncated=False))
+        old = {k: v for k, v in d.items() if k not in (
+            "recent_paragraphs", "confirmed_aliases", "reorder_only_when_truncated")}
+        self.assertEqual(S10.config_from_dict(old), S10.PronounConfig())
+        candidate = S10.PronounConfig(recent_paragraphs=36, confirmed_aliases=True)
+        self.assertEqual(S10.config_from_dict(S10.config_to_dict(candidate)), candidate)
         self.assertEqual(S10.config_from_dict(d), S10.DEFAULT)
         json.dumps(d)                                            # ghi được vào manifest.json
 
@@ -307,6 +314,25 @@ class BuildAllMixed(unittest.TestCase):
         out, stats = self.build()
         self.assertEqual((stats["overlap"], stats["example_leak"]), (0, 0))
         self.assertEqual({r["chapter"] for r in out["val"]} | {r["chapter"] for r in out["val_labeled"]}, {1})
+
+    def test_diverse_train_examples_leave_validation_unchanged(self):
+        recent, _ = self.build()
+        diverse, stats = self.build(example_selection="diverse")
+        self.assertEqual(recent["val"], diverse["val"])
+        self.assertEqual(recent["val_labeled"], diverse["val_labeled"])
+        self.assertEqual([r["target"] for r in recent["train"]], [r["target"] for r in diverse["train"]])
+        self.assertEqual((stats["overlap"], stats["example_leak"]), (0, 0))
+
+    def test_diverse_examples_keep_a_both_present_candidate_before_fallback(self):
+        candidates = [dict(pos=10, spk_id=1, lst_id=2), dict(pos=13, spk_id=1, lst_id=3),
+                      dict(pos=15, spk_id=2, lst_id=3), dict(pos=19, spk_id=1, lst_id=2)]
+        world = {"_pool": [(p["pos"], p) for p in candidates], "_example_selection": "diverse"}
+        chunk = [{"pos": 20, "source": "Sample line"}]
+        with patch.object(S11, "present_characters", return_value=[1, 2]):
+            selected = S11.pick_examples_unlabeled(world, chunk)
+            self.assertEqual(selected, S11.pick_examples_unlabeled(world, chunk))
+        self.assertEqual(selected[0], candidates[0])
+        self.assertIn(selected[1], candidates[1:3])
 
     def test_only_offset_zero_by_default_more_with_policy(self):
         base, _ = self.build()

@@ -11,7 +11,7 @@ STAGE1 = Path(__file__).resolve().parents[2] / "src" / "STAGE1_PREPARE_DATA_TRAI
 sys.path.insert(0, str(STAGE1))
 import stage1
 import step12_export as E
-import bundle_export as B
+from pipeline import bundle_export as B
 from test_step12_export import auto_paras, hand_paras, make_world
 
 
@@ -60,6 +60,7 @@ class BundleExport(unittest.TestCase):
 
     def test_versioned_publication_matches_legacy_and_stage2_loader(self):
         import train_utils
+        self.cfg.update(recent_paragraphs=36, reorder_only_when_truncated=True)
         first = self.export(apply=True)
         dest = Path(first["bundle"])
         self.assertEqual(dest, self.dest / "drive_bundle")
@@ -70,6 +71,8 @@ class BundleExport(unittest.TestCase):
         labeled = train_utils.load_val_labeled(dest)
         self.assertFalse(train_utils.validate_records(train + val + labeled))
         self.assertEqual(manifest["pronoun_config"]["max_lines"], 4)
+        self.assertEqual(manifest["pronoun_config"]["recent_paragraphs"], 36)
+        self.assertTrue(manifest["pronoun_config"]["reorder_only_when_truncated"])
         with patch.object(E.S10, "DEFAULT", E.S10.config_from_dict(manifest["pronoun_config"])):
             legacy, _ = E.build_all(self.world, E.parse_val("2"), ("labeled", "unlabeled"), "chapter")
         self.assertEqual(dict(train=train, val=val, val_labeled=labeled), legacy)

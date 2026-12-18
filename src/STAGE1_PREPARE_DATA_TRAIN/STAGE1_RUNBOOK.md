@@ -48,6 +48,18 @@ Nếu sửa bản tải về, truyền đúng file đã sửa. Mở phiên bản
 
 ## Nhãn cũ và seed
 
+`audit-seed` chỉ đọc. Mở trang của lần chạy và Excel kèm theo, dùng bộ lọc theo chương. Cột Đoạn là vị trí đầu tiên, cột Việc cần làm liệt kê các đoạn liên quan trong chương. Mốc 0 chỉ trường hợp chưa xác định. Quy tắc được tìm theo cặp, chế độ, trạng thái và khoảng hiệu lực. Tên trong nhãn lấy từ Excel, thuật ngữ và bí danh được dò trên văn bản. Đây là nơi cần kiểm tra, chưa khẳng định bản dịch sai. Báo cáo này không dùng `resume`.
+
+```powershell
+python $S1 audit-seed
+python $S1 audit-seed --no-db
+```
+
+Chỉ người phụ trách sửa và chốt nội dung. Sau khi chốt, dùng lại mã `SHA-256 seed` trên báo cáo mới để cố định bốn tệp qua `--seed-sha256` hoặc `seed_sha256` trong cấu hình. Khi chạy lại, đọc từ `--seed` hoặc thư mục cấu hình. Không dùng các giá trị SQL để tự điền phần còn thiếu. Nếu tên lịch sử thiếu, hãy đối chiếu thủ công trước khi nhập. Nhãn cũ và nhân vật SQL được giữ nguyên. Chỉ chạy replay vào DB riêng, nên dùng DB mới để tránh giữ nhầm các quy tắc cũ.
+
+Bốn tệp nguồn là `characters.csv`, `glossary.csv`, `pronoun_rules.csv` và `style_guide.txt`. Với đường dẫn dự án, các công cụ gợi ý cũ dùng `data/transfer_and_annotation/seed_aux/{review,backups,cache}`. Muốn tách tương tự cho một seed tùy chỉnh, tạo thư mục ngang cấp `<tên_thư_mục>_aux` trước. Khi thiếu thư mục này, công cụ cũ vẫn có thể ghi thẳng vào CSV của seed tùy chỉnh. Dùng `stage1.py suggest` để lưu đề xuất riêng trong lịch sử.
+
+
 ```powershell
 python $S1 replay --no-db
 python $S1 replay --chapters 1-100 --no-db
@@ -59,15 +71,59 @@ python $S1 suggest --kind rules --chapters 1-2
 
 `suggest` chỉ gợi ý, mặc định ngoại tuyến. Chỉ thêm `--gemini` khi muốn gửi trích đoạn đến Gemini. Đề xuất được duyệt qua Excel, lưu trong lịch sử và không tự cập nhật CSV. Người dùng tự xử lý seed. CLI không nạp `*.bak` hay `*_review.csv`. Khi thay seed, cần dựng lại các dữ liệu phụ thuộc, kể cả pending ở Stage 3.
 
-## Xuất riêng và kiểm tra
+## Thử nghiệm ngữ cảnh Gemma-4-E4B
+
+Dùng [notebook Kaggle](experiments/gemma4_context.ipynb) cho bộ 5 phương án đã đo. [Hướng dẫn và tệp cần tải về](experiments/README.md) mô tả cách gắn bộ dữ liệu riêng tư, đọc adapter trên Hub và tiếp tục khi bị ngắt. Các lệnh bên dưới dành cho việc dựng lại bộ đo hoặc chạy CLI.
+
+Export từ cấu hình dự án mặc định dùng phương án kết hợp, trần 32 dòng và tắt bí danh. Nếu các quy tắc của cả chương vừa trần, thứ tự cũ được giữ nguyên. Nếu vượt trần, ưu tiên chunk và tối đa 36 đoạn đứng trước cùng chương, rồi bổ sung từ cả chương đến trần. Phạm vi chunk chỉ dùng văn bản trong chunk. Manifest ghi cách chọn dòng để các bước sau có thể dựng lại prompt. Manifest cũ vẫn đọc theo cấu hình đã lưu.
 
 ```powershell
-python $S1 export
-python $S1 export --include-reviewed
-# Khi đã kiểm tra kế hoạch, dùng mã lần xuất tương ứng
-python $S1 resume --run $id --apply
+$tok = 'output/stage1-tools/gemma4-e4b-6f10b2aa'
+python $S1 export --tokenizer $tok
+python $S1 export --recent-paragraphs 0 --tokenizer $tok
+python $S1 export --no-reorder-only-when-truncated --tokenizer $tok
+$adapter = 'E:/kaggle_model/save/gemma-4-e4b/adapter'
+python src/STAGE1_PREPARE_DATA_TRAIN/experiments/compare_context.py --adapter $adapter --tokenizer $tok --en data/source_en/chapter_106_110_en.txt --vi data/target_vi/chuong_106_110_vi.txt
+```
+
+Dùng tokenizer văn bản của `unsloth/gemma-4-E4B-it-unsloth-bnb-4bit` tại revision `6f10b2aa522ba471321d8246fd71a3dfa8c5b9a2`. Cần `tokenizer.json`, `tokenizer_config.json`, `config.json` và `chat_template.jinja` trong thư mục cục bộ. Phép đo chạy trên SQL hiện tại. Val gồm 10, 32, 48, 58, 85, dùng prev và ví dụ. Chương mới chỉ dùng EN và ví dụ như luồng pending, không dùng bản dịch tham chiếu. File VI dùng để kiểm tra định dạng nguồn. Dòng có cả hai tên gần chunk chỉ là chỉ báo. Xem riêng kết quả chương 108 khi đối chiếu VI vì còn vướng căn đoạn.
+
+Thư mục `output/stage1/context/<id>` chứa dữ liệu truyện và nhãn, cần giữ riêng tư. Trong môi trường GPU có Unsloth và model gốc, chạy lệnh sau tại thư mục kết quả. Đặt đường dẫn adapter tới thư mục chứa `adapter_model.safetensors` và `adapter_config.json`. Đích kết quả phải mới để giữ lịch sử.
+
+```bash
+python evaluate_context.py --adapter /path/to/gemma-4-e4b/adapter --out /kaggle/working/context-results
+```
+
+Đọc `quality.json` để so tỷ lệ đủ đoạn, tương đồng với bản dịch tham chiếu và lỗi xưng hô trên val. Dùng `translations.jsonl` để so từng cặp cùng chương và đoạn bắt đầu ở chương mới. Chạy greedy, batch 1, trần 1.024 token sinh, dùng lại đúng các prompt trùng nhau. Không so trực tiếp với kết quả lần huấn luyện cũ có cách giải mã và tập val khác.
+
+## QA xưng hô
+
+Với Excel đã gán nhãn, dùng `steps/step6c_qa_pronouns.py --xlsx ... --seed ... --out ...` để kiểm tra bản VI tham chiếu. Báo cáo có vị trí chương và đoạn, quy tắc đang dùng, câu EN, câu VI, cảnh báo theo từ và nghi vấn đảo vai. Trong QA bản dịch theo chunk, nghi vấn đảo vai là cờ mềm cần người đọc xác nhận.
+
+Cách kiểm tra vai dựa trên dấu hiệu EN và VI, chẳng hạn chủ ngữ ở đầu câu hoặc cấu trúc “khiến … thấy”. Trình kiểm tra bỏ phần lời dẫn quanh lời trích và bỏ lượt có nhiều câu trích khi một nhãn chưa đủ để gán người nói. Các câu đổi cấu trúc hoặc gộp lời có thể cần đọc tay. Cảnh báo trên bản tham chiếu đi riêng để đối chiếu nhãn và seed.
+
+Chấm lại bản dịch Kaggle bằng [rescore_pronouns.py](experiments/rescore_pronouns.py). Dùng `--result` trỏ vào ZIP kết quả, `--pack` trỏ vào thư mục bộ thử nghiệm đã giải nén và `--out` trỏ vào tệp JSON mới. Tệp JSON giữ riêng `pron_bad`, `pron_review` và `reference_pron_review` cho từng chunk val.
+
+## Xuất riêng và kiểm tra
+
+Chạy từ thư mục gốc repo. Trỏ `$tok` tới tokenizer Gemma-4-E4B trên máy. Dùng `recent` cho mốc so sánh đã chọn, hoặc `diverse` để thử giảm lặp ở ví dụ của mẫu train không nhãn.
+
+```powershell
+$S1 = 'src/STAGE1_PREPARE_DATA_TRAIN/stage1.py'
+$tok = (Resolve-Path 'output/stage1-tools/gemma4-e4b-6f10b2aa').Path
+$reports = 'output/stage1/export-preview'
+python $S1 export --reports $reports --tokenizer $tok --max-seq 3072 --example-selection recent
+python $S1 export --reports $reports --tokenizer $tok --max-seq 3072 --example-selection diverse
+
+# Chọn mã của đúng lần xem trước có trạng thái READY
+$id = '<mã lần xem trước>'
+python $S1 resume --reports $reports --run $id --apply
 python run_tests.py bundle
 ```
+
+`diverse` chọn tối đa hai ví dụ từ các lượt thoại đã xác nhận trước chunk. Thứ tự luân phiên được xác định theo vị trí đoạn trong nhóm tối đa 24 ứng viên gần nhất cùng mức liên quan. Giữ cách chọn hiện tại cho train có nhãn và val. Hai lần xem trước dùng cùng nội dung đích và các thiết lập 36 đoạn gần, 32 dòng quy tắc.
+
+Mở dashboard của lần xem trước và kiểm tra số mẫu, độ dài token tối đa, số mẫu phải rút ví dụ và cách chọn ví dụ. Kiểm tra đối chiếu bundle bằng lệnh cuối sau khi tự công bố. Khi chạy lại từ file nguồn, giữ `data/transfer_and_annotation/stage1_reviewed_paragraphs.json` cùng dữ liệu Stage 1 để dùng lại các chỉnh sửa đã khớp EN–VI.
 
 `export` dùng dữ liệu SQL và mặc định `styles=both`. `--include-reviewed` cần [schema Stage 4](../../sql/stage4_review.sql). `--review-limit N` giới hạn chunk duyệt. Thiếu bảng thì dừng. Không lấy bản máy thay cho chương đang duyệt. Cấu hình val mặc định gồm 10, 32, 48, 58, 85. Bundle tham chiếu local có thêm 33. Khi so sánh cần khớp cấu hình và đầu vào. Nếu chưa cấu hình `--tokenizer` cho Gemma-4-E4B thì số token hiện **chưa đo**.
 
@@ -117,7 +173,7 @@ python extract_seed.py `
   --chapters 51-70 `
   --with-glossary --model gemini-3.1-flash-lite
 
-# 2.2. Ghi nối các mục hợp lệ vào characters.csv & glossary.csv (tự dùng lại cache từ bước 2.1, không gọi lại API)
+# 2.2. Ghi nối các mục hợp lệ vào seed_aux/review/characters.csv và seed_aux/review/glossary.csv (tự dùng lại cache từ bước 2.1, không gọi lại API)
 python extract_seed.py `
   --en $Repo\data\source_en\chapter_1_100_en.txt `
   --vi $Repo\data\target_vi\chuong_1_100_vi.txt `
@@ -127,8 +183,8 @@ python extract_seed.py `
 ```
 
 - **Việc cần làm sau khi chạy `--apply`:**
-  1. Mở `seed\characters.csv`: kiểm tra các dòng mới ở cuối, chỉnh lại `description` (1–2 câu về ngoại hình, phe phái, câu cửa miệng) để bước sau LLM nhận diện nhân vật chuẩn xác.
-  2. Mở `seed\glossary.csv`: kiểm tra các thuật ngữ mới ở cuối (xóa bớt chữ ở cột `note` nếu Gemini sinh ghi chú tiếng Anh dài dòng).
+  1. Mở `seed_aux\review\characters.csv`: kiểm tra các dòng mới ở cuối, chỉnh lại `description` (1–2 câu về ngoại hình, phe phái, câu cửa miệng) để bước sau LLM nhận diện nhân vật chuẩn xác.
+  2. Mở `seed_aux\review\glossary.csv`: kiểm tra các thuật ngữ mới ở cuối (xóa bớt chữ ở cột `note` nếu Gemini sinh ghi chú tiếng Anh dài dòng).
   3. Nếu script báo có tách mục sang `characters_review.csv` / `glossary_review.csv` (ví dụ nhân vật ẩn danh chưa có tên riêng), mở xem và copy dòng nào thực sự cần sang file chính.
 
 ---
@@ -229,17 +285,18 @@ python suggest_pronoun_rules.py `
   --seed $Repo\data\transfer_and_annotation\seed `
   --chapters 5-10
 
-# 7.2. Ghi nối các dòng vừa xem trước vào cuối seed\pronoun_rules.csv (cột confirmed để trống để bạn tự kiểm)
-# Lưu ý: không cần truyền lại --xlsx hay gọi lại Gemini API vì script tự đọc từ seed\llm_cache\last_pronoun_suggestions.json
+# 7.2. Ghi nối các dòng vừa xem trước vào cuối seed_aux\review\pronoun_rules.csv (cột confirmed để trống để bạn tự kiểm)
+# Lưu ý: không cần truyền lại --xlsx hay gọi lại Gemini API vì script tự đọc từ seed_aux\cache\last_pronoun_suggestions.json
 python suggest_pronoun_rules.py `
   --seed $Repo\data\transfer_and_annotation\seed `
   --apply
 ```
 
-> **Cơ chế dùng lại kết quả xem trước:** Khi chạy bước `7.1` (có hoặc không có `--offline`), toàn bộ đề xuất được lưu ngay vào `seed\llm_cache\last_pronoun_suggestions.json`. Khi chạy lại kèm `--apply` (có thể bỏ gọn `--xlsx`), script nạp thẳng từ file JSON này để ghi vào `pronoun_rules.csv`, tuyệt đối không gọi lại Gemini API lần 2.
+> **Cơ chế dùng lại kết quả xem trước:** Khi chạy bước `7.1` (có hoặc không có `--offline`), toàn bộ đề xuất được lưu ngay vào `seed_aux\cache\last_pronoun_suggestions.json`. Khi chạy lại kèm `--apply` (có thể bỏ gọn `--xlsx`), script nạp thẳng từ file JSON này để ghi vào `seed_aux/review/pronoun_rules.csv`, tuyệt đối không gọi lại Gemini API lần 2.
 
-- **Mở `seed\pronoun_rules.csv`:**
+- **Mở `seed_aux\review\pronoun_rules.csv`:**
   - Kiểm tra các dòng mới được thêm ở cuối file (chỉnh lại `self`, `address`, `refer` nếu cần; xóa những dòng mà bạn không muốn tạo rule), rồi gõ **`Y`** vào cột **`confirmed`**.
+- Chỉ đưa các dòng đã chốt sang CSV chính sau khi đối chiếu tên và nhãn cũ.
 - **Chạy QA ngược chiều để kiểm tra nhãn và đại từ trong bản dịch so với `pronoun_rules.csv`:**
 
 ```powershell

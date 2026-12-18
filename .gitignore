@@ -6,6 +6,9 @@ data/history.jsonl
 data/cache.json
 *.pyc
 docs/
+!src/STAGE1_PREPARE_DATA_TRAIN/docs/
+src/STAGE1_PREPARE_DATA_TRAIN/docs/*
+!src/STAGE1_PREPARE_DATA_TRAIN/docs/*.md
 
 src/STAGE1_PREPARE_DATA_TRAIN/study/
 src/STAGE1_PREPARE_DATA_TRAIN/legacy/

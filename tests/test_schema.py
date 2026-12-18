@@ -33,7 +33,10 @@ class SchemaScripts(unittest.TestCase):
 
     def test_optional_tables_preserve_full_installation(self):
         sql = script("ContextTranslate_full.sql")
-        self.assertEqual(len(re.findall(r"CREATE TABLE dbo\.", sql)), 21)
+        self.assertEqual(len(re.findall(r"CREATE TABLE dbo\.", sql)), 20)
+        self.assertNotIn("dbo.ChapterScenes", sql)
+        self.assertRegex(sql, r"SceneBreak\s+BIT")
+        self.assertRegex(sql, r"SceneState\s+NVARCHAR")
         self.assertEqual(set(re.findall(
             r"IF OBJECT_ID\('dbo\.(\w+)','U'\) IS NULL\s+AND .*?SESSION_CONTEXT", sql)),
             {"CharacterRelationships", "ContextFacts"})

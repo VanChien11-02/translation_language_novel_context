@@ -7,7 +7,7 @@ import step1_read_excel as excel
 import step4_seed_lookup as lookup
 import step5_pronoun_rules as rules
 import step13_ingest as ingest
-from run_history import issue, step
+from .run_history import issue, step
 
 
 def labels(cfg, result):
@@ -109,6 +109,23 @@ def review_row(row, result):
           chapter=row["chapter"], para=row["para"], source=row["source_en"], target=old)
 
 
+def review_dialogue(folder, rows, result, *, labeled=False):
+    from steps import step6c_qa_pronouns as qa
+
+    chars, rules, _ = qa.load_seed(folder)
+    totals, findings = qa.dialogue_report(rows, chars, rules, labeled=labeled)
+    result["metrics"].update({"Gợi ý EN · người nói": totals["speaker"],
+                              "Gợi ý EN · người nghe": totals["listener"],
+                              "Gợi ý EN · đủ hai vai": totals["pair"],
+                              "Gợi ý EN · mơ hồ": totals["ambiguous"],
+                              "Hội thoại cần xem": len(findings)})
+    # Only the read-only audit workbook lists dialogue suggestions for review.
+    # A soft alert must never block a normal alignment or authorize a label edit.
+    for item in findings:
+        issue(result, level="REVIEW" if labeled else "WARNING", kind="pronoun",
+              action="Đọc lượt thoại lân cận. Giữ nguyên nhãn và bản dịch khi chưa xác nhận.", **item)
+
+
 def daily(cfg, result, protected):
     wanted = ingest.parse_chapters(cfg["chapters"])
     if min(wanted) < 1:
@@ -141,6 +158,8 @@ def daily(cfg, result, protected):
         for row in data["rows"]:
             review_row(row, result)
         plan[ch] = ingest.to_db_rows(data["rows"], list(ingest.AC.KNOWN_CHARS))
+    if result["command"] != "align":
+        review_dialogue(Path(cfg["seed_dir"]), [r for data in aligned.values() for r in data["rows"]], result)
     pending = sum(i["level"] == "REVIEW" for i in result["issues"])
     blocked = any(i["level"] == "ERROR" for i in result["issues"])
     result["metrics"].update({"Đoạn EN": sum(map(len, plan.values())),

@@ -1,6 +1,6 @@
 # ContextTranslate · Chọn bảng và cột theo công việc
 
-**Bắt đầu với 8 bảng của Stage 1.** Sách và đoạn dùng `Books → Chapters → ChapterParagraphs`. Ngữ cảnh dùng `Characters`, `CharacterAliases`, `PronounRules`, `GlossaryTerms` và `ChapterScenes`. Các bảng lưu lần dịch, hiệu đính và tương thích cũ chỉ cần mở khi xử lý công việc tương ứng.
+**Bắt đầu với 7 bảng của Stage 1.** Sách và đoạn dùng `Books → Chapters → ChapterParagraphs`. Ngữ cảnh dùng `Characters`, `CharacterAliases`, `PronounRules` và `GlossaryTerms`. Các bảng lưu lần dịch, hiệu đính và tương thích cũ chỉ cần mở khi xử lý công việc tương ứng.
 
 | Việc cần kiểm tra | Mở trước | Cột nên xem |
 | --- | --- | --- |
@@ -13,9 +13,9 @@
 
 [Truy vấn vận hành](query.sql) · [Chẩn đoán Stage 1](test_stage_1.sql) · [Kiểm kê bảng và cột](audit_usage.sql) · [Cách cài](README.md)
 
-### Kiểm kê ngày 16/12/2026
+### Kiểm kê ngày 17/12/2026
 
-Bản đầy đủ trong Git có **21 bảng**, 3 view và 1 trigger. DB `ContextTranslate` trên máy có **19 bảng, 228 cột**, 105 chương và 20.175 đoạn. Nó chưa có hai bảng Stage 4. DB `ContextTranslateDB` chỉ có 2 chương và thuộc luồng cũ. Đừng dùng tên hai DB thay nhau.
+Bản đầy đủ trong Git có **20 bảng**, 3 view và 1 trigger. DB `ContextTranslate` trên máy có **18 bảng, 216 cột**, 105 chương và 20.175 đoạn. Nó chưa có hai bảng Stage 4. DB `ContextTranslateDB` chỉ có 2 chương và thuộc luồng cũ. Đừng dùng tên hai DB thay nhau.
 
 | Nhóm | Quyết định |
 | --- | --- |
@@ -24,7 +24,7 @@ Bản đầy đủ trong Git có **21 bảng**, 3 view và 1 trigger. DB `Contex
 | `TranslationExamples` và `TranslationCorrections` | Rỗng nhưng `s3_import.py` kiểm tra tham chiếu trước khi thay chunk. `review_store.py` lưu bản sửa. Giữ. |
 | `ChapterReviewProgress` và `ChapterReviewParagraphs` | Cần cho duyệt chương. Cài qua [migration](stage4_review.sql) trên đúng DB nếu chưa có. |
 
-**14 cột đang toàn NULL trong các bảng có dữ liệu** gồm `Books.Genre/AuthorName`, `Chapters.SummaryVI/SourceFileName`, `ChapterParagraphs.Note`, `Characters.Notes`, `GlossaryTerms.FirstSeenChapter`, `ModelVersions.TrainSetHash/TrainExamples`, `PronounRules.EventId` và `ChapterScenes.Location/TimeOfDay/Mood/SummaryVI`. Bốn cột cảnh có lệnh đọc và ghi trong step8 và step9. Các cột còn lại cần đối chiếu ứng dụng khác và lịch sử sử dụng trước khi cân nhắc bỏ. Chạy lại kiểm kê sau mỗi đợt nhập. `Populated` đếm giá trị khác NULL, kể cả chuỗi rỗng.
+**10 cột đang toàn NULL trong các bảng có dữ liệu** gồm `Books.Genre/AuthorName`, `Chapters.SummaryVI/SourceFileName`, `ChapterParagraphs.Note`, `Characters.Notes`, `GlossaryTerms.FirstSeenChapter`, `ModelVersions.TrainSetHash/TrainExamples` và `PronounRules.EventId`. Các cột còn lại cần đối chiếu ứng dụng khác và lịch sử sử dụng trước khi cân nhắc bỏ. Chạy lại kiểm kê sau mỗi đợt nhập. `Populated` đếm giá trị khác NULL, kể cả chuỗi rỗng.
 
 ---
 
@@ -52,7 +52,6 @@ erDiagram
     Books ||--o{ GlossaryTerms : "định nghĩa"
     Books ||--o{ TranslationContextSnapshots : "lưu trữ"
     
-    Chapters ||--o{ ChapterScenes : "phân cảnh"
     Chapters ||--o{ ChapterParagraphs : "gồm các đoạn"
     Chapters ||--o{ StoryEvents : "diễn ra tại"
     Chapters ||--o{ TranslationJobs : "giao việc dịch"
@@ -84,7 +83,7 @@ erDiagram
 
 ## 3. Phân Nhóm & Chi Tiết Trách Nhiệm Từng Bảng
 
-Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn được ghi rõ bên dưới.
+Bản đầy đủ gồm 20 bảng trong 6 nhóm. Hai bảng tùy chọn được ghi rõ bên dưới.
 
 ---
 
@@ -182,7 +181,7 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
   * `EventTitle` (NVARCHAR(250)): Tiêu đề sự kiện (ví dụ: *"Arona → Sensei: normal → worried"*).
   * `AffectsPronouns` (BIT) đánh dấu mốc đổi cách xưng hô trong luồng ctx.py cũ.
   * `DetectionMethod` (VARCHAR(25)): Phương pháp phát hiện (`'manual'`, `'ai'`, `'label_diff'`).
-* `src/FINE_TUNE_MODEL/ctx.py` xử lý sự kiện đổi xưng hô. Stage 1 hiện tại sử dụng nhãn và cảnh.
+* `src/FINE_TUNE_MODEL/ctx.py` xử lý sự kiện đổi xưng hô. Stage 1 hiện tại sử dụng nhãn và dấu ngắt cảnh trong đoạn.
 
 ---
 
@@ -238,23 +237,11 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
 
 ---
 
-### NHÓM 4: DỮ LIỆU ĐOẠN VĂN & PHÂN CẢNH (STAGE 1.5)
+### NHÓM 4: DỮ LIỆU ĐOẠN VĂN (STAGE 1.5)
 
-#### 12. `dbo.ChapterScenes`
-* **Trách nhiệm**: Quản lý các phân cảnh nhỏ trong từng chương, xác định ranh giới không gian và thời gian.
-* **Các cột chính**:
-  * `SceneId` (INT, PK, IDENTITY).
-  * `ChapterId` (INT, FK), `SceneIndex` (INT): Số thứ tự cảnh trong chương.
-  * `StartPara` (INT), `EndPara` (INT, NULLable): Đoạn văn bắt đầu và kết thúc cảnh.
-  * `Location` (NVARCHAR(200)): Địa điểm xảy ra cảnh (ví dụ: *"Văn phòng Schale"*).
-  * `TimeOfDay` (NVARCHAR(100)): Thời gian (ví dụ: *"Buổi tối"*, *"Hoàng hôn"*).
-  * `Mood` (NVARCHAR(200)): Cảm xúc/bầu không khí chủ đạo (ví dụ: *"Căng thẳng, hồi hộp"*).
-  * `SummaryVI` (NVARCHAR(1000)): Tóm tắt diễn biến chính trong cảnh.
-* **Vai trò trong Pipeline**: Cung cấp thông tin điền vào khối `<scene>` trong prompt; đồng thời ranh giới giữa các cảnh là **vết cắt bắt buộc** khi phân chia chunk.
+Stage 1 dùng `ChapterParagraphs.SceneBreak` để chia đoạn và `SceneState` để chọn quy tắc. Đã bỏ bảng mô tả cảnh từ 17/12/2026. Script cài mới không xóa bảng trên DB cũ.
 
----
-
-#### 13. `dbo.ChapterParagraphs` (Bảng trung tâm cốt lõi của dữ liệu gốc)
+#### 12. `dbo.ChapterParagraphs` (Bảng trung tâm cốt lõi của dữ liệu gốc)
 * **Trách nhiệm**: Lưu trữ toàn bộ các đoạn văn bản gốc tiếng Anh và bản dịch tiếng Việt sau khi đã canh gióng và gán nhãn ở Giai đoạn 1.5. Đây là nguồn sự thật để sinh tập train và tập inference.
 * **Các cột chính**:
   * `ParagraphId` (BIGINT, PK, IDENTITY).
@@ -276,7 +263,7 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
 
 ### NHÓM 5: HUẤN LUYỆN, CÔNG VIỆC DỊCH & QUẢN LÝ CHẤT LƯỢNG
 
-#### 14. `dbo.ModelVersions`
+#### 13. `dbo.ModelVersions`
 * **Trách nhiệm**: Quản lý phiên bản các mô hình ngôn ngữ lớn và LoRA adapter được huấn luyện, lưu vết siêu tham số và kết quả đánh giá.
 * **Các cột chính**:
   * `ModelVersionId` (INT, PK, IDENTITY).
@@ -289,7 +276,7 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
 
 ---
 
-#### 15. `dbo.TranslationJobs`
+#### 14. `dbo.TranslationJobs`
 * **Trách nhiệm**: Quản lý các phiên dịch tự động theo lô (Batch Jobs) cho từng chương.
 * **Các cột chính**:
   * `JobId` (INT, PK, IDENTITY).
@@ -302,7 +289,7 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
 
 ---
 
-#### 16. `dbo.TranslationContextSnapshots`
+#### 15. `dbo.TranslationContextSnapshots`
 * **Trách nhiệm**: Lưu vết (Audit & Reproducibility) chính xác chuỗi JSON ngữ cảnh đã được render vào prompt tại thời điểm chạy. Đảm bảo nguyên tắc: **Context lúc suy luận (Inference) và Context lúc huấn luyện (Train) phải trùng khớp 100%**.
 * **Các cột chính**:
   * `SnapshotId` (BIGINT, PK, IDENTITY).
@@ -313,7 +300,7 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
 
 ---
 
-#### 17. `dbo.TranslationChunks`
+#### 16. `dbo.TranslationChunks`
 * **Trách nhiệm**: Lưu trữ các khối văn bản **đã được dịch hoàn chỉnh** (`TargetVI NOT NULL`) do mô hình AI sinh ra hoặc do người dịch nhập vào.
 * **Các cột chính**:
   * `ChunkId` (INT, PK, IDENTITY).
@@ -327,7 +314,7 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
 
 ---
 
-#### 18. `dbo.TranslationCorrections`
+#### 17. `dbo.TranslationCorrections`
 * `review_store.py` lưu bản sửa hiện hành. Người duyệt có thể cập nhật hoặc hoàn tác bản sửa.
 * **Các cột chính**:
   * `CorrectionId` (BIGINT, PK, IDENTITY).
@@ -339,7 +326,7 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
 
 ---
 
-#### 19. `dbo.TranslationExamples`
+#### 18. `dbo.TranslationExamples`
 * **Trách nhiệm**: Kho ngữ liệu mẫu (Gold Pairs) chất lượng cao đã qua thẩm định, dùng để nhúng few-shot vào prompt hoặc phục vụ tập huấn luyện chuyên sâu.
 * **Các cột chính**:
   * `ExampleId` (INT, PK, IDENTITY).
@@ -353,11 +340,11 @@ Bản đầy đủ gồm 21 bảng trong 6 nhóm. Hai bảng tùy chọn đượ
 
 ### NHÓM 6 · TIẾN ĐỘ DUYỆT
 
-#### 20. `dbo.ChapterReviewProgress`
+#### 19. `dbo.ChapterReviewProgress`
 
 Mỗi ChapterId có một trạng thái hiện tại. RunId, RunFingerprint và BaselineHash nhận dạng bản gốc. ReadUpto, ReviewStatus, Revision và SavedAt theo dõi tiến độ. PromptSettings lưu cấu hình để tái tạo ngữ cảnh.
 
-#### 21. `dbo.ChapterReviewParagraphs`
+#### 20. `dbo.ChapterReviewParagraphs`
 
 Gắn ParagraphId với đúng chương, run, baseline và ModelVersionId. Flagged giữ cờ cần xem lại. CorrectionId có thể NULL. Chỉ mục duy nhất có lọc ngăn một bản sửa được liên kết nhiều lần.
 
@@ -397,7 +384,7 @@ Gắn ParagraphId với đúng chương, run, baseline và ModelVersionId. Flagg
 
 | Luồng | Module chính | Vai trò |
 | --- | --- | --- |
-| Chuẩn bị | `step3_import_db`, `step4_seed_lookup`, `step5_pronoun_rules`, `step8_scenes`, `step13_ingest` | Nhập chương, đoạn, nhân vật, biệt danh, thuật ngữ, quy tắc và cảnh |
+| Chuẩn bị | `step3_import_db`, `step4_seed_lookup`, `step5_pronoun_rules`, `step13_ingest` | Nhập chương, đoạn, nhân vật, biệt danh, thuật ngữ, quy tắc |
 | Tạo ngữ cảnh | `step9_context.load_world`, `step11_prev_examples`, `step12_export` | Đọc dữ liệu theo BookId, chọn ví dụ từ đoạn và xuất bundle |
 | Huấn luyện | `register_model_version` | Đăng ký ModelVersions |
 | Dịch | `s3_ingest`, `s3_export_pending`, `s3_import` | Nhập nguồn, xuất pending và lưu job, snapshot, chunk sau khi dịch |

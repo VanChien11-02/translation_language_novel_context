@@ -12,7 +12,7 @@ from typing import Dict, List, Optional
 import pronoun_qa as QA
 
 HARD = ("no_output", "para_mismatch", "empty_para", "think_tag")
-SOFT = ("pronoun_violation", "glossary_missing", "english_leftover", "quote_unbalanced", "quote_style",
+SOFT = ("pronoun_violation", "pronoun_role_suspect", "glossary_missing", "english_leftover", "quote_unbalanced", "quote_style",
         "length_ratio")
 
 WORD_RX = re.compile(r"[A-Za-z]{4,}")
@@ -66,9 +66,11 @@ def check_chunk(src_paras: List[str], tgt_paras: List[str], modes: List[str],
         if "<think>" in t or "</think>" in t:
             add("think_tag", {"i": i})
         if m in ("speech", "thought") and r:
-            bad = QA.violations(t, r.get("self"), r.get("address"), r.get("refer"))
-            if bad:
-                add("pronoun_violation", {"i": i, "tokens": bad})
+            review = QA.review_pronouns(t, r.get("self"), r.get("address"), r.get("refer"), source=s, mode=m)
+            if review["violations"]:
+                add("pronoun_violation", {"i": i, "tokens": review["violations"]})
+            if review["role_suspicions"]:
+                add("pronoun_role_suspect", {"i": i, "cues": review["role_suspicions"]})
         if m not in ("sfx", "system"):
             sw = {w.lower() for w in WORD_RX.findall(s) if w.islower()}
             tw = {w for w in WORD_RX.findall(t) if w.islower()}

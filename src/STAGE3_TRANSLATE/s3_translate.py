@@ -81,11 +81,14 @@ def check_inputs(pending_path, bundle_manifest, adapter_results=None, *, preset,
             return None
         if not isinstance(cfg, dict) or cfg.keys() - expected.keys():
             raise C.CompatError(f"{label}.pronoun_config không hợp lệ")
+        cfg = {"recent_paragraphs": 0, "confirmed_aliases": False, "reorder_only_when_truncated": False, **cfg}
         for field, default in expected.items():
             if field not in cfg:
                 missing.append(f"{label}.pronoun_config.{field}")
             elif type(cfg[field]) is not type(default):
                 raise C.CompatError(f"{label}.pronoun_config.{field} sai kiểu dữ liệu")
+        if cfg["recent_paragraphs"] < 0:
+            raise C.CompatError(f"{label}.recent_paragraphs phải không âm")
         if cfg.get("max_lines", 0) < 0:
             raise C.CompatError(f"{label}.pronoun_config.max_lines phải không âm")
         return cfg

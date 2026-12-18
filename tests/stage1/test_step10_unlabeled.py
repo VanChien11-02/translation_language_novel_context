@@ -71,6 +71,56 @@ def all_chunks(w):
                 yield ch, scope, chunk, st
 
 
+class CharacterMentions(unittest.TestCase):
+    def setUp(self):
+        names = ["Guard", "Agent", "Mine", "Key", "Anubis"]
+        chars = {i: dict(id=i, name=n, kind="person", gender="", style="", third="")
+                 for i, n in enumerate(names, 1)}
+        self.w = dict(chars=chars, by_name={c["name"]: c for c in chars.values()},
+                      glossary=[], style_guide="")
+
+    def test_common_words_and_proper_names(self):
+        text = "The agent let her guard down. The key is mine."
+        self.assertEqual(S10.present_characters(self.w, text), [])
+        self.assertEqual(V.mention_sets(self.w, [dict(source=text)]), [set()])
+        self.assertEqual(S10.present_characters(self.w, "Mine, Key, anubis, Agent, Guard."), [3, 4, 5, 2, 1])
+        self.assertTrue(S9.word_rx("Key").search(text))  # glossary retains its own matching policy
+
+    def test_full_name_does_not_activate_another_persons_given_name(self):
+        people = [dict(id=1, name="Misaki", kind="person"),
+                  dict(id=2, name="Shokuhou Misaki", kind="person")]
+        self.assertEqual(list(S9.character_mentions(people, "Shokuhou Misaki arrived.")), [(0, 2)])
+        self.assertEqual([cid for _, cid in S9.character_mentions(
+            people, "Shokuhou Misaki talked to Misaki.")], [2, 1])
+
+    def test_blank_rule_does_not_use_prompt_capacity(self):
+        rule = dict(id=1, listener=1, state="*", start=0, end=None, priority=0,
+                    self=None, address=" ", refer="")
+        self.w["rules"] = {(2, "speech"): [rule]}
+        chunk = [dict(source="Agent, Guard", chapter=1, para=1, pos=100001, conf=True,
+                      spk_id=2, lst_id=1, spk="Agent", lst="Guard", mode="speech", state="normal")]
+        self.assertEqual(S9.build_context(self.w, chunk)[0]["pronouns"], [])
+        self.assertEqual(S10.build_context_unlabeled(self.w, chunk)[0]["pronouns"], [])
+        self.assertEqual(len(B.gold_dialogue(self.w, chunk)[1]), 1)
+        rule["refer"] = "hắn"
+        self.assertEqual(len(S10.build_context_unlabeled(self.w, chunk)[0]["pronouns"]), 1)
+
+    def test_explicit_labels_work_without_a_scene_catalogue(self):
+        chunk = [dict(source="The key is mine.", spk_id=2, lst_id=1, mode="narration")]
+        ctx, missing = S9.build_context(self.w, chunk)
+        self.assertEqual([c["name"] for c in ctx["characters"]], ["Agent", "Guard"])
+        self.assertEqual(missing, [])
+        self.assertEqual(ctx["scene"], {})
+
+    def test_load_world_does_not_query_scene_table(self):
+        cur = mock.Mock()
+        cur.fetchone.return_value = ("",)
+        cur.fetchall.return_value = []
+        world = S9.load_world(cur, 1)
+        self.assertNotIn("scenes", world)
+        self.assertFalse(any("chapterscenes" in call.args[0].lower() for call in cur.execute.call_args_list))
+
+
 class Config(unittest.TestCase):
     def test_values(self):
         self.assertEqual(S10.DEFAULT, S10.PronounConfig(32, True, True, True, "Sensei"))

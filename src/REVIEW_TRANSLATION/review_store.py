@@ -18,8 +18,10 @@ def validate_settings(settings):
     if "pronoun_config" in settings:
         cfg = settings["pronoun_config"]
         defaults = config_to_dict()
+        if isinstance(cfg, dict):
+            cfg = {"recent_paragraphs": 0, "confirmed_aliases": False, "reorder_only_when_truncated": False, **cfg}
         if (not isinstance(cfg, dict) or cfg.keys() != defaults.keys()
-                or any(type(cfg[k]) is not type(v) for k, v in defaults.items()) or cfg["max_lines"] < 0):
+                or any(type(cfg[k]) is not type(v) for k, v in defaults.items()) or min(cfg["max_lines"], cfg["recent_paragraphs"]) < 0):
             raise ValueError("pronoun_config không hợp lệ.")
 
 

@@ -3,7 +3,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 
-import run_history as history
+from . import run_history as history
 
 
 def collect(cfg, cache):

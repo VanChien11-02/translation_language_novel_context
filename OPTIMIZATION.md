@@ -6,8 +6,8 @@ Mốc trước tối ưu là [5117dee](https://github.com/VanChien11-02/translat
 
 | Việc cần làm | Đọc hoặc chạy từ đâu | Kết quả cần giữ |
 | --- | --- | --- |
-| Chuẩn bị cặp EN–VI có nhãn | [Hướng dẫn Stage 1](src/PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md) và [stage1.py](src/PREPARE_DATA_TRAIN/stage1.py) với `prepare`, `export` | Dữ liệu SQL, tập train/val và `drive_bundle` |
-| Nhập cặp EN–VI chưa gán nhãn | [step13_ingest.py](src/PREPARE_DATA_TRAIN/steps/step13_ingest.py) | Chương và đoạn song ngữ cho nhánh chưa gán nhãn |
+| Chuẩn bị cặp EN–VI có nhãn | [Hướng dẫn Stage 1](src/STAGE1_PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md) và [stage1.py](src/STAGE1_PREPARE_DATA_TRAIN/stage1.py) với `prepare`, `export` | Dữ liệu SQL, tập train/val và `drive_bundle` |
+| Nhập cặp EN–VI chưa gán nhãn | [step13_ingest.py](src/STAGE1_PREPARE_DATA_TRAIN/steps/step13_ingest.py) | Chương và đoạn song ngữ cho nhánh chưa gán nhãn |
 | Huấn luyện và đánh giá | [Notebook](src/FINE_TUNE_MODEL/fine-tune-gemma3-and-qwen3.ipynb) và [công cụ Kaggle](src/FINE_TUNE_MODEL/set_up_kaggle/) | Adapter, cấu hình, kết quả đánh giá |
 | Dịch chương EN với adapter sẵn có | [Hướng dẫn Stage 3](src/STAGE3_TRANSLATE/STAGE3_HUONG_DAN.md) và [sơ đồ](images/workflow_stage_3.png) | Pending kèm ngữ cảnh, kết quả JSONL và manifest của lần chạy |
 | Đọc, sửa và chốt chương | [Hướng dẫn Excel](src/REVIEW_TRANSLATION/STAGE4_EXCEL_QUICKSTART.md) và [stage4.py](src/REVIEW_TRANSLATION/stage4.py) | Tiến độ và bản duyệt gắn với đúng chương và lần dịch |
@@ -200,3 +200,251 @@ Mỗi đợt chỉ thay một nhóm hành vi hoặc đường dẫn. Ghi nhật 
 
 - Đối chiếu xuất chỉ đọc trên 105 chương trong ContextTranslate giữa bản bcbec1b trước lọc nhanh và bản sau tối ưu. Hai kết quả trong output/stage1-sql-checks/runs/20261216T103306Z-41f6ff2c và 20261216T104210Z-83425fa4 đều READY, khớp cấu hình, thống kê và SHA-256 của toàn bộ mẫu trước khi ghi. Mã băm 188a4da9b9126e12872c703ebccaae838b8fb485e2505492d55240966929797c. Cùng 2.955 mẫu train, 76 val, 80 val_labeled. Đây là so sánh hai phiên bản mã trên cùng DB và cấu hình, không phải so với bộ bundle tham chiếu khác tập val.
 - 1.454/1.611 chunk kiểm tra vượt 32 dòng quy tắc xưng hô. Có 20 tên từ nhãn chưa được nhận diện qua văn bản. Chưa đổi giới hạn. Nên đo độ phủ quy tắc cần thiết và số token Gemma-4-E4B sau khi người dùng chốt seed trước khi thay đổi cách chọn. Kiểm tra lại 510 file dữ liệu gốc và liên kết báo cáo sau cùng, không thay đổi dữ liệu.
+
+### 2026-12-16 · Stage 1 — Minh họa trước khi chốt phương án
+
+- Thêm [STAGE1_OVERVIEW.html](STAGE1_OVERVIEW.html) ở gốc dự án. Trang tự chứa sơ đồ 3 luồng, kết quả xuất thử, so sánh 11 cấu hình gồm mốc hiện tại, độ phủ theo chương, ví dụ đổi thứ tự quy tắc, 5 tên thiếu trong seed và 7 mục soạn phản hồi. Lựa chọn chỉ tồn tại trong trang, không gửi thông tin.
+- Số liệu là ảnh chụp tại 8134f0b. Phân biệt 1.611 chunk kiểm tra với 76 mẫu val (681 lượt có nhãn đối chiếu). Mức 464 → 565 lượt khớp là kết quả mô phỏng khi ưu tiên 36 đoạn trước, chưa đo chất lượng dịch. Chưa áp dụng phương án nào. Không sửa CLI, seed, workbook, SQL hoặc bundle. Khi cần hoàn tác chỉ gỡ trang minh họa và mục nhật ký này.
+
+### 2026-12-17 · Stage 1G và 1H — Chuẩn bị thử nghiệm
+
+- Xác minh SHA-256 bản sao 16/12 và từng file trong 225 file seed cùng 5 workbook trước khi làm. Rà nơi đọc và ghi cache, CSV đề xuất, backup ở Stage 1 và Stage 3. Giữ nguyên nội dung các file chính để người dùng tự làm sạch.
+- Tải riêng cấu hình, chat template và tokenizer Gemma-4-E4B Unsloth tại 6f10b2aa522ba471321d8246fd71a3dfa8c5b9a2 về output/stage1-tools. SHA-256 tokenizer.json cc8d3a0ce36466ccc1278bf987df5f71db1719b9ca6b4118264f45cb627bfe0f. Không tải trọng số hoặc gửi truyện ra ngoài.
+
+### Stage 1 • Thử nghiệm ưu tiên ngữ cảnh và bí danh (17/12/2026)
+
+- Thêm `--recent-paragraphs`, `--max-pron-lines`, `--confirmed-aliases` cho luồng export. Mặc định vẫn là cách cũ. Chỉ xếp lại dòng xưng hô trong phạm vi chương, giữ nguyên điều kiện hiệu lực và trần chung.
+- Tra bí danh SQL đã xác nhận theo nguyên từ, loại trường hợp trùng tên, nhiều chủ hoặc trùng thuật ngữ. Phân biệt cache khi bật/tắt. Ghi cấu hình trong manifest và đọc manifest cũ ở Stage 3, review và replay với hai tuỳ chọn mới tắt.
+
+- Thêm `compare_context.py` đo cùng chunk bằng tokenizer và chat template Gemma-4-E4B, lưu prompt theo SHA-256 ngoài bundle thật. Đo độ phủ theo nhãn ở val. Với chương mới chỉ đếm quy tắc có cả hai tên gần chunk, không suy diễn chất lượng.
+- `evaluate_context.py` chuẩn bị chạy riêng trên GPU với đúng SHA-256 adapter. Dùng greedy và tái sử dụng prompt giống hệt, chấm val bằng hàm Stage 2, giữ bản dịch chương mới để đọc tay. Không tải lên dịch vụ ngoài.
+
+- Rà soát đường dẫn ở `extract_seed`, `suggest_pronoun_rules` và `s3_suggest_rules`. Với seed dự án, đề xuất (kể cả độ tin cậy cao) đi vào thư mục ngang cấp `seed_aux/review`, sao lưu vào `backups`, cache vào `cache`. Giữ chế độ đường dẫn cũ cho thư mục tùy chỉnh chưa tách. Chưa di chuyển dữ liệu trong bước sửa mã này.
+
+- Thêm `stage1.py audit-seed` và `--no-db`. Đọc Excel cũ, so nhân vật, bí danh, thuật ngữ, quy tắc đã xác nhận, văn phong. Nhóm các đoạn liên quan theo chương và tách trường hợp chưa xác định. Thêm cột đối chiếu trên dashboard và Excel chỉ đọc, không tiếp nhận quyết định ghi đè qua resume.
+
+- Đối chiếu nội dung và nhãn Excel với bản SQL cùng khóa trước khi replay. Dừng nếu khác, không tự sửa nhãn. Thêm mã SHA-256 riêng cho 4 file chuẩn, hỗ trợ cố định bản người dùng chốt qua `--seed-sha256`. Thêm kiểm thử thứ tự, phạm vi, bí danh, đường dẫn, SQL và manifest cũ/mới.
+
+- Sau khi kiểm thử, chuyển 3 CSV đề xuất vào `seed_aux/review`, 4 bản sao vào `seed_aux/backups` và 214 tệp cache vào `seed_aux/cache`. SHA-256 của cả 225 tệp và 5 Excel khớp manifest và ZIP trước khi làm sạch. Giữ nguyên nội dung 4 nguồn và toàn bộ nhãn.
+
+- Dùng cùng tuỳ chọn tokenizer Gemma văn bản cho lệnh export và so sánh. Ghi thêm số mẫu vượt cả giới hạn 3.072 của Stage 1 và 4.096 của lần huấn luyện. Khóa SHA-256 của adapter và prompt khi chạy trên GPU. Bổ sung kiểm tra báo cáo Excel, mã băm và tình huống đường dẫn cũ.
+
+- Cập nhật `STAGE1_RUNBOOK.md` và `AI_SEED_AND_LABEL_GUIDE.md` về vị trí bản nháp, luồng audit, cách cố định seed, cách đo và chạy lại cùng adapter. Thêm bảng HTML so sánh tổng và theo từng chương trong thư mục thí nghiệm.
+
+- Tạo `comparison.html` và gói ZIP cục bộ cho GPU, không kèm trọng số. Kiểm thử mã băm và số token cho 650 lượt dựng prompt (487 prompt khác nhau), kiểm tra bộ chấm với đáp án tham chiếu, không dùng kết quả tự kiểm tra này làm điểm dịch.
+
+#### Đo và kiểm tra ngày 17/12/2026
+
+- SQL chỉ đọc. `audit-seed` khớp 3.002/3.002 đoạn từ 5 workbook. Có 5 tên thiếu từ nhãn, 6 bí danh mơ hồ, 2 quy tắc trống và 33 khác biệt danh mục (22 chỉ ở seed, 8 chỉ ở SQL, 3 khác giá trị). Trang tổng hợp cũ gặp lỗi quyền thay tệp, đã tạo riêng thành công `output/stage1/seed-audit/runs/20261217T024532Z-132867b0` với dashboard và Excel. Không duyệt thay người phụ trách.
+- `output/stage1/context/20261217T023846Z-49a00904` so sánh cùng các chương val 10, 32, 48, 58, 85. Chương mới 106–110 có 54 chunk chỉ dùng EN, không có nhãn đối chiếu. Tổng token dưới đây chỉ tính đầu vào. Cột vượt trần tính chuỗi val gồm cả đích. Mọi mẫu val đều nằm trong 4.096 token của adapter.
+
+| Phương án | Khớp trên 681 | Token val | Vượt 3.072 trên 76 | Token chương mới | Giữ cặp gần |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cả chương 32 | 464 | 150.476 | 0 | 91.747 | 314/369 |
+| 36 đoạn 32 | 565 | 152.344 | 0 | 91.992 | 357/369 |
+| 36 đoạn 40 | 575 | 166.737 | 4 | 96.662 | 369/369 |
+| 36 đoạn 48 | 590 | 180.549 | 11 | 101.424 | 369/369 |
+| 36 đoạn 32 kèm bí danh | 566 | 152.292 | 0 | 94.497 | 381/393 |
+
+- 36/32 thêm 102, mất 1 ở chương 58 đoạn 84. 49 câu thiếu ngay từ danh sách ứng viên, nên tăng trần không giải quyết được. Export thử với 36/32 kiểm tra 1.611 chunk, 1.454 bị cắt, 2.955 train và 156 val hai kiểu, tối đa 3.055 token. Chưa công bố bundle.
+- Adapter cục bộ `a0738c530b18d6e379006a8552abb65050819c0de9788534ee7207bc29062e41`. 39/76 bản ghi mốc có context khác bundle của lượt cũ (38 phần thuật ngữ và 1 phần xưng hô). Máy chỉ có đồ họa Intel, không có sẵn trọng số gốc 4-bit. Chưa sinh bản dịch mới, chưa kết luận chất lượng hoặc đổi mặc định.
+- `run_tests.py` 835 bài gồm 800 đạt, 35 bỏ qua. `run_tests.py bundle` 90 đạt. Đã kiểm tra ZIP, bảng HTML, Excel và `git diff --check`. `graphify update .` hoàn tất, giữ nguyên cảnh báo môi trường thiếu `tree_sitter_sql` cho 6 tệp SQL.
+
+### Stage 1 · Notebook so sánh và sắp xếp thư mục
+
+- Chuyển 9 module nội bộ sang `pipeline/`, dùng import tương đối, sửa đường dẫn seed và cập nhật test. Gom mã thử nghiệm vào `experiments/`, hướng dẫn cũ vào `docs/`. Giữ lệnh `stage1.py`, công cụ độc lập, đường dẫn sổ tay và lệnh `compare_context.py` cũ. Không di chuyển dữ liệu hay sửa notebook huấn luyện.
+
+Tạo `experiments/gemma4_context.ipynb` cho Kaggle dùng dataset ZIP cũ. Xác thực gói đầu vào, tự chọn adapter trên Hub theo SHA-256, ghim base model, kiểm tra đủ 5 phương án, cache 487 prompt, lưu tiến độ, chấm val và đóng gói ZIP gồm 650 bản dịch và 520 cặp đối chiếu. Token chỉ đọc qua Kaggle Secrets. Không tải lên Hub.
+
+- Thêm hướng dẫn Kaggle, liên kết từ sổ tay và ngoại lệ .gitignore chỉ cho tài liệu Stage 1. Kiểm thử cấu trúc notebook, gián đoạn khi sinh, tiếp tục không chạy trùng, từ chối checkpoint khác cấu hình.
+
+- Tách phần khai báo trong bài kiểm thử bằng AST để không phụ thuộc xuống dòng hoặc chạy nhầm lệnh cài gói, nạp model và gọi Hub.
+
+- Xác minh sau khi chuyển thư mục. Toàn bộ test offline trước khi thêm hai bài notebook đạt 800, bỏ qua 35. Chạy lại Stage 1 sau khi thêm test đạt 238/238, bundle đạt 90/90. Lệnh audit ngoại tuyến tạo HTML và Excel. Kiểm tra ZIP và thư mục giải nén với tokenizer thật, 487 prompt khớp. Mô phỏng phần Hub, GPU và chấm điểm cho chế độ đầy đủ và chạy thử. Kiểm tra tiếp tục sau gián đoạn, không chạy lại prompt đã lưu. Chưa chạy GPU Kaggle hay tải adapter qua repo riêng tư (truy vấn không xác thực trả 401). Graphify đã cập nhật mã Python, không lập chỉ mục ipynb và cảnh báo thiếu tree_sitter_sql. Không ghi SQL hay sửa dữ liệu gốc.
+
+### Stage 1 · Phân tích kết quả Kaggle Gemma-4-E4B
+
+- Tạo báo cáo riêng tư `output/stage1/analysis/gemma4-63de7296d1.html` đối chiếu 1.715 đoạn, có bộ lọc và 16 ví dụ. Đã xác minh ZIP, SHA-256 bộ đầu vào, mã adapter trong metadata, 650 bản ghi, 487 prompt và chấm lại 380 lượt val. Đã thử bộ lọc, chọn chương, đoạn và phân trang.
+- near32 giảm từ 38 xuống 33 cảnh báo trên 681 câu. Có 8 câu hết cờ và 3 câu thêm cờ. Cần rà lỗi đảo vai và các ngoại lệ vì 25 câu tham chiếu cũng bị đánh dấu. Trong 20 chunk mới chỉ đổi thứ tự, 19 chunk thay đổi bản dịch. Đã mô phỏng giữ thứ tự cũ khi không vượt 32 dòng, dùng near32 khi vượt trần. Chưa thay đổi mặc định, SQL, seed hay mã chạy.
+
+### Stage 1 · Kết hợp 32 dòng và QA xưng hô
+
+- Đặt mặc định trong cấu hình Stage 1 ở phạm vi cả chương, 32 dòng và tắt bí danh. Giữ thứ tự cả chương khi vừa trần. Khi vượt trần, ưu tiên chunk và tối đa 36 đoạn trước rồi bổ sung từ cả chương. Ghi chính sách trong manifest. Manifest cũ và bản review cũ đọc theo hành vi trước đây. Bổ sung cờ CLI để chạy lại phương án cũ hoặc near32 đầy đủ.
+- Dùng một hàm kiểm tra chung cho báo cáo Excel có nhãn, chấm thử nghiệm và QA theo chunk. Đọc phần lời thoại đã trích, bỏ lượt có nhiều phát ngôn có thể thuộc nhiều người, bỏ cụm chỉ người thứ ba nhận diện được. Giữ riêng cảnh báo theo từ và nghi vấn đảo vai dựa vào câu EN–VI. Cờ nghi đảo vai là cờ mềm, có vai, đại từ và dấu hiệu để người đọc đánh giá.
+- Thêm trường cảnh báo bản tham chiếu độc lập, không trừ tự động khỏi cảnh báo bản dịch. Giữ schema `pron_bad` cho các công cụ đang đọc và thêm `pron_review`, `reference_pron_review`. Đồng bộ mã dùng chung với bản Kaggle, giữ nguyên snapshot thử nghiệm cũ.
+- Thêm `experiments/rescore_pronouns.py` và hướng dẫn. Kiểm tra SHA-256 của đầu vào và từng bản ghi trước khi chấm lại 380 lượt val trong ZIP Kaggle. Kết quả cục bộ ở `output/stage1/analysis/pronoun-qa-kaggle-v2.json`. So với mốc, gần 36 đoạn giảm cảnh báo theo từ từ 37 xuống 32 và nghi vấn đảo vai từ 5 xuống 4 trên 681 câu. Có 22 câu tham chiếu cần xem lại. Nghi vấn bao gồm chương 32 đoạn 112, Sensei tự xưng “em”. Đây là các dấu hiệu để duyệt tay.
+- Ghép kết quả có sẵn để kiểm tra phương án kết hợp. Cả 76 chunk val vượt trần nên lấy kết quả near32. Trên 54 chunk mới có 25 chunk dùng near32 và 29 giữ prompt mốc, trong đó 22 chunk đổi bản dịch. Tổng token đầu vào trên chương mới là 91.992. Thêm kiểm thử ranh giới, cấu hình manifest cũ, cụm lời dẫn, ngôi ba, cờ mềm và bộ chấm tham chiếu. Seed và nhãn giữ nguyên để cùng rà soát riêng.
+- Export xem trước trên SQL thành công trong thư mục báo cáo mới. Kiểm tra 1.611 chunk, 1.454 phải cắt, mẫu dài nhất 3.055 token. Bộ kiểm thử offline có 807 đạt và 35 bỏ qua. Bộ kiểm thử bundle đạt 90. Graphify cập nhật mã, vẫn báo môi trường thiếu bộ phân tích SQL.
+
+## 2026-12-17 — Rà nhân vật và ngừng dùng bảng mô tả cảnh
+
+- Trước khi sửa, lưu 4 tệp seed, 5 Excel gốc, bộ tham khảo 116 hồ sơ học sinh, CSV cảnh và script bước 8 vào `data/backups/seed_characters_20261217/before.zip`. Đối chiếu từng tệp trong ZIP với `sha256.json`. Mốc ban đầu có 94 khóa nhân vật, 353 quy tắc. SQL có 285 khung cảnh với cả 4 trường nội dung đều NULL.
+
+- Sao lưu `ChapterScenes.json` và `restore_ChapterScenes.sql` cùng thư mục dự phòng. Thử khôi phục trên bảng tạm, khớp từng giá trị của 285 dòng, ghi lại IDENTITY 405. Có 4 dòng confirmed và 281 suggested.
+- Gỡ tạo khung khi nhập nhãn, yêu cầu bảng khi kiểm tra DB, truy vấn và ghép cảnh trong bước 9, đồng bộ CSV cảnh và tạo khung trong `ctx.py`. Bỏ bảng khỏi schema cài mới và cập nhật số bảng trong hướng dẫn cài. Giữ SceneBreak, SceneState, sự kiện đổi xưng hô và khối rỗng của template v2 để giữ tương thích adapter.
+
+- Chuyển script bước 8 và `scenes_to_fill.csv` đã kiểm tra SHA-256 sang thư mục sao lưu. Xóa riêng `dbo.ChapterScenes` trong DB `ContextTranslate` theo xác nhận. Kiểm tra tên server, DB, khóa ngoại, dữ liệu và cấu trúc cột so với bản sao trước khi xóa. Thử dựng ngữ cảnh trong giao dịch rồi mới commit. Sau giao dịch còn 18 bảng, 216 cột, 105 chương, 20.175 đoạn và 184 dấu ngắt như cũ. Cập nhật sơ đồ, tài liệu SQL và luồng bước 7 sang 9.
+
+- Đối chiếu 116 hồ sơ trong `temp/students_clean.json` với nguồn Anh 1–110, 5 Excel, 353 quy tắc và các khóa ngoại SQL. Trong `characters.csv` đưa 14 tham chiếu văn hóa và cách gọi Young Judge của Koharu ra `seed_aux/review/characters_references_20261217.csv`. Giữ nguyên 8 trường gốc và ghi lý do theo chương. Không ghi đè tệp đề xuất cũ.
+- Khôi phục 5 khóa lịch sử Agent, Guard, Soul Arisu, Saori + Shiroko và Sensei + Shiroko. Giữ hai nhóm theo đúng tên có dấu phẩy của Excel. Có đủ khóa cho 31 đoạn và 9 quy tắc từng thiếu tên. Giữ Alice/Aris và Soul Arisu riêng. Thêm Miyako, Saki, Miyu, Moe từ RABBIT sau đối chiếu chương 107–109. Tách Anubis khỏi Shiroko theo chương 71, 91 và 92. Tổng 94 − 15 + 10 = 89 khóa.
+- Sửa CLB và tên hiển thị Koyuki, thêm họ tên, biến thể Kazusa, Rio, Shiba Seki. Bỏ tên lặp People, phần tên bị ngắt Rikuha, cách gọi quá rộng The man, Traveler, Aunty, Horus và các danh xưng dễ trùng với SQL hoặc glossary khỏi bí danh. Giữ Misono Mika để duyệt tên đầy đủ. Chưa đồng bộ thay đổi nhân vật vào SQL, giữ nguyên glossary, quy tắc và nhãn.
+
+- Dùng chung `character_rx` ở bước 9, 10 và công cụ so phương án 10c. Guard, Agent, Mine, Key cần viết đúng hoa thường khi dò tên tự do để tránh các cụm như “let her guard down” và “the key is mine”. Vẫn nhận speaker/listener đã gán nhãn. Giữ cách dò thuật ngữ và các tên còn lại. Thêm ba kiểm thử cho nhận diện, nhãn ưu tiên và đọc ngữ cảnh không cần bảng cảnh.
+
+- Kiểm thử schema cũ còn đếm 21 bảng. Cập nhật thành 20 và kiểm tra riêng rằng không còn tạo bảng cảnh nhưng giữ hai trường ngắt cảnh và trạng thái.
+
+- Đánh số lại mục SQL sau khi rút bảng cảnh. Bổ sung tiêu chí duyệt nhân vật, giới hạn upsert và cách giữ tương thích template vào README của Stage 1.
+
+- Tạo `output/stage1/characters-audit/characters.html` để tra cứu từng khóa, đối chiếu hồ sơ game và duyệt từng thay đổi trước khi ghi SQL. Tách rõ các tên chỉ có trong SQL và quyết định chờ duyệt. Báo cáo audit chuẩn xác nhận 3.002 đoạn khớp SQL, 0 tên Excel thiếu.
+
+- Kiểm tra cuối đợt nhân vật. Tệp CSV nháp có 89 khóa, 107 bí danh. Hồ sơ game khớp 60 khóa. Khi chỉ xét seed, còn Misono Mika trùng glossary. Tính cả SQL hiện có thì có 6 bí danh cần xem. Audit ở trạng thái REVIEW, chưa nhập danh mục nhân vật. Kiểm tra SHA-256 của toàn bộ tệp sao lưu, bản gốc Excel, glossary, quy tắc, hướng dẫn văn phong và JSON tham khảo.
+- Thử thay danh mục nhân vật trong bộ nhớ, giữ quy tắc SQL có khóa tương ứng. Trên 105 chương đã nhập, dựng 240 chunk có nhãn và 1.517 chunk bỏ dấu ngắt cảnh, offset 0. Có 1.374 chunk phải cắt quy tắc, mọi kết quả đều ≤32 dòng. Đây là phép thử dựng ngữ cảnh, chưa chạy lại dịch hay đo chất lượng. Không so trực tiếp với lượt export có cấu hình chia khác.
+- Kiểm tra DB đạt 7 bảng bắt buộc, offline 810 đạt và 35 bỏ qua, bundle 90 đạt. `git diff --check` đạt. Đã chạy `graphify update .`, môi trường còn thiếu tree_sitter_sql nên kiểm tra SQL qua script, test schema và DB thực tế.
+
+## 2026-12-17 — Bổ sung danh mục game, đồng bộ nhân vật và làm sạch glossary
+
+- Sao lưu seed, JSON game, 5 Excel, ghi chú duyệt nhân vật vào `data/backups/seed_game_glossary_20261217/before.zip`. Xuất danh mục, bí danh, quy tắc, thuật ngữ và khóa nhãn hiện tại của SQL vào `before_sql.json`. Kiểm tra bản sao theo `sha256.json` trước khi chỉnh.
+
+- Đổi khóa và tên hiển thị Natsume Iroha thành Iroha, giữ Natsume Iroha làm bí danh. Thêm đủ 56 hồ sơ còn thiếu từ dataset, kể cả các hồ sơ khách mời. Mô tả hồ sơ mới ghi trường và câu lạc bộ khi có dữ liệu. Bổ sung 52 bí danh họ tên đầy đủ, giữ các cách viết đã có. Tổng danh mục có 145 khóa. Họ tên Sunaookami Shiroko thuộc khóa Shiroko để tránh trùng với Anubis.
+
+- Dùng chung nhận diện tên cho ngữ cảnh có nhãn, không nhãn và công cụ kiểm tra. Tên ngắn nằm trong họ tên của nhân vật khác không kích hoạt thêm khóa, có kiểm thử Shokuhou Misaki và Misaki. Hare và Ui cũng xét đúng hoa thường. Bộ nạp ngữ cảnh bỏ qua nhân vật SQL được đánh dấu rejected để lưu lịch sử ngoài danh mục đang dùng.
+
+- Ghi giao dịch nhân vật vào ContextTranslate bằng bước 4. Thêm 62, cập nhật 7, giữ nguyên 76 khóa seed. Có 146 khóa dùng được gồm 145 khóa seed và Prefect Team Head đang có rule riêng. Đặt 9 tham chiếu văn hóa SQL ở trạng thái rejected sau khi đối chiếu khóa ngoại, tắt xác nhận 15 bí danh cũ. Giữ các dòng lịch sử ở DB. Kiểm tra ID nhân vật hiện hữu, 20.175 khóa nhãn, 344 quy tắc và 307 mục glossary trước khi commit. Chi tiết trong \`characters_sync.json\`.
+
+- Đợt glossary đối chiếu 110 chương Anh và tên trường, CLB trong 116 hồ sơ game. Gộp 7 cặp thành mục chính và biến thể: Abydos Task Force, Rabbit Platoon, Game Development Club, Correctional Bureau, First Aid Medicine Club, Valkyrie's Security Bureau và Supernatural Phenomenon Task Force. Giữ bản gốc kèm lý do trong \`seed_aux/review/glossary_changes_20261217.csv\`.
+- Bổ sung 4 tên có bằng chứng từ truyện: Public Peace Bureau, Abydos High School, Gehenna Academy và Arius Branch School. Giữ Public Peace Bureau riêng Public Safety Bureau. Thêm biến thể Foreclosure Task Force, Gourmet Research Club, After-School Sweets Club, Cleaning & Clearing, RedWinter và Sister Hood. Các tên game còn thiếu căn cứ để đưa vào prompt được liệt kê trong báo cáo.
+- Chuyển Misono Mika sang danh mục nhân vật qua alias hiện có; lưu riêng Fear và mẫu SFX Pakababam pabam?! với lý do. Bỏ Overheal tự lặp và biến thể Việt của General Student Council, Justice Task Force. Sửa loại AL-1S thành mã định danh và đưa đích SFX Kiiiaaaa!!!! về đúng dạng giữ nguyên của prompt. Có 305 mục, gồm 135 SFX. Mỗi mục có căn cứ trong nguồn Anh. Glossary SQL là mốc đối chiếu đợt này.
+
+- Kiểm tra sau đồng bộ và làm sạch glossary. Audit báo 0 tên Excel thiếu, 3.002/3.002 đoạn khớp SQL, 1 bí danh mơ hồ khi tính cả glossary SQL. Bảng đối chiếu 55 tên trường và đơn vị game trong \`output/stage1/seed-game-review/glossary_game_review.md\` và audit HTML/Excel trong \`output/stage1/seed-game-review/audit\`. Các quyết định còn lại gồm tên tiếng Việt Public Peace Bureau và dòng Yeah → Nn chỉ có trong SQL.
+- Kiểm tra offline 811 đạt, 35 bỏ qua. Bundle 90/90. Đã kiểm tra lại SHA-256 của seed gốc, nhãn và SQL backup, chạy \`git diff --check\` và \`graphify update .\`. Graphify vẫn báo chưa có bộ phân tích SQL tùy chọn.
+
+## 2026-12-17 — Áp dụng glossary đã duyệt và rà soát xưng hô theo tuổi
+
+- Sao lưu bốn tệp seed, năm Excel, JSON game và tệp duyệt trước khi sửa vào data/backups/seed_rules_20261217/before.zip. Lưu danh mục, bí danh, glossary, quy tắc và khóa nhãn từ ContextTranslate vào before_sql.json và ghi SHA-256 để đối chiếu.
+
+- Chuẩn hóa SpeechStyle trong characters.csv cho Shiroko với Nn, Hoshino với Uhehe và Uhe, Wakamo với Darling khi gọi Sensei. Các ghi chú nêu sắc thái trong đúng lời thoại. Giữ bản dịch Darling → Chàng đã duyệt trong glossary.
+
+- Đồng bộ glossary trong một giao dịch SQL. Thêm 9, cập nhật 18, giữ nguyên 278 mục CSV. Đặt IsActive=0 cho 11 mục cũ, gồm Yeah → Nn và 10 mục đã lưu riêng. Kiểm tra 305 mục nạp vào ngữ cảnh, bản dịch Public Peace Bureau là Cục An Ninh Trật Tự, ba SpeechStyle mới, 20.175 khóa nhãn và 344 quy tắc SQL trước khi commit. Danh sách thay đổi trong glossary_sync.json.
+
+- Rà 353 quy tắc bằng CharacterAge của 116 hồ sơ game, trong đó 113 có tuổi cụ thể. Ghép khóa Alice với Aris, Anubis với Shiroko Terror. Có 137 quy tắc xác định được tuổi cả hai vai. Cách gọi mặc định để duyệt là chị → em hoặc em → chị theo tuổi, áp dụng khi giọng và quan hệ trong cảnh phù hợp.
+- Đối chiếu 1.893 đoạn đã duyệt có người nói và cần quy tắc. CSV và SQL đều có khóa áp dụng cho từng đoạn này. Có 39 quy tắc khác tuổi cần xét thêm lời thoại trung tính, 26 đã có cặp xưng gọi theo tuổi, 21 có cặp tuổi lệch nhưng chưa có đoạn dùng. Hai quy tắc trống là Hiyori → Wakamo và độc thoại của Saori. Chưa có bằng chứng để điền tự động. CSV và SQL có 13 khóa khác nhau gồm 10 chỉ CSV, 1 chỉ SQL, 2 khác nội dung.
+- Tạo trang có tìm kiếm, bộ lọc và điểm dẫn chứng trong output/stage1/pronoun-review/pronoun_review.html. Đây là kết quả rà soát để duyệt. Dữ liệu quy tắc xưng hô vẫn ở bản đã sao lưu.
+
+- Audit sau giao dịch xác nhận glossary khớp SQL, 0 bí danh mơ hồ, 0 tên Excel thiếu và 3.002 đoạn khớp SQL. Kiểm tra SHA-256 bản sao, chỉ characters.csv thay đổi trong seed lần này. Kiểm tra đủ 353 hàng duyệt và liên kết báo cáo HTML.
+
+## 2026-12-17 — Đề xuất duyệt xưng hô trước đồng bộ
+
+- Đối chiếu khóa của 344 quy tắc SQL và 20.175 đoạn với bản sao bằng truy vấn chỉ đọc. Tạo output/stage1/pronoun-review/proposal_39_2_13.html gồm 39 cặp với 197 đoạn song ngữ, 2 khóa trống với 9 đoạn, quyết định đề xuất cho từng chỗ trong 13 chỗ lệch và ví dụ hai chiều Koharu / Hanako từ bản Việt chương 28–29. Kiểm tra số hàng, liên kết, SHA-256 quy tắc CSV và 5 Excel.
+- Kiểm tra template và QA theo vai. 199/353 dòng có nhiều lựa chọn ở một trong hai cột, 85 dòng có ở cả hai. Đo bằng tokenizer Gemma-4-E4B cho từng dòng riêng, Koharu → Hanako giảm từ 32 xuống 20 token và chiều ngược từ 25 xuống 20. Khi áp cứng cặp chính trong mô phỏng QA với hai ngoại lệ theo trạng thái, số đoạn bị gắn cờ tăng từ 6 lên 24. Đánh dấu 18 đoạn để duyệt. Đây là thử nghiệm QA trên bản dịch hiện có, chưa chạy A/B dịch. Chỉ tạo bản xem trước, không ghi seed hay SQL.
+
+## 2026-12-17 — Áp dụng quyết định xưng hô và thử nghiệm A/B
+
+- Sao lưu seed, 5 Excel, hồ sơ game và bản duyệt 39/2/13 vào data/backups/seed_pronouns_apply_20261217/before.zip. Lưu SQL gồm nhân vật, thuật ngữ, 344 quy tắc và khóa nhãn vào sql.json. Kiểm tra SHA-256 từng tệp và đối chiếu quy tắc, khóa nhãn với mốc trước.
+
+- Đồng bộ đúng 4 khóa bằng bước 5. Nhập Ako → Hina (tôi → Hội trưởng), Sensei → Hina (thầy → em). Đổi hai khóa Sensei không rõ người nghe ở speech và thought về mình, để trống address. Trong CSV, đặt confirmed=N cho 8 đề xuất chờ đủ chứng cứ gồm Ako ↔ Alice, Ako ↔ Misaki, Ako ↔ Saori, Hina → Sensei hostile, Koharu → Ako. Giữ Prefect Team Head trong SQL. Kiểm tra đủ 345 khóa CSV đã duyệt khớp SQL, 346 khóa SQL kể cả lịch sử và khóa nhãn không đổi.
+
+- Bước 9, 10 và 10c bỏ qua hai khóa trống khi dựng hoặc xếp dòng prompt. Bước 6c và 10b báo thiếu nội dung với các đoạn không có hướng dẫn dùng được, giữ nguyên ID lịch sử và cảnh báo audit. Dòng chỉ có refer vẫn có hiệu lực.
+
+- Lưu phương án thử ở seed_aux/review/pronoun_rules_B.csv. Áp đủ 39 quyết định, chuẩn hóa hai chiều Koharu ↔ Hanako và ba chiều ngược ở Abydos. Thêm hostile riêng cho Mika → Shiroko. Aru → Saori có ngoại lệ 8:224, giữ tôi ở 8:178 dù cùng angry. Lưu các cặp QA theo đúng chương, đoạn và hai vai vào pronoun_qa_pairs.csv. Giữ cờ cho 48:77 và 48:140 để rà bản dịch hoặc người nghe.
+
+- QA dùng chung và bản đóng gói Kaggle kiểm từng cặp thay thế đầy đủ theo chương, đoạn, người nói, người nghe và mode. Thêm xử lý tụi em và cờ mềm cho nghi vấn đảo vai chị/em trong câu chủ ngữ trực tiếp. Bước 6c có --qa-pairs, bộ chấm train_utils đọc qa_pairs từ nhãn khi có để cùng chấm A/B, tách ngoại lệ khỏi văn bản prompt.
+
+- Thêm experiments/compare_pronouns.py dựng hai nhánh từ SQL và bản CSV thử trong bộ nhớ. Cùng trần 32 dòng, ưu tiên 36 đoạn khi cần cắt, giữ nguyên lịch sử và ví dụ cho từng cặp. Dùng cùng một bộ chấm cho cả hai, tách riêng các chương minh họa đã dùng khi đề xuất.
+
+- Thêm kiểm thử hồi quy cho cặp bị ghép chéo, số nhiều tụi em, đảo vai chị/em, khóa trống và dòng chỉ có ngôi ba.
+
+- Tạo notebook experiments/gemma4_pronoun_ab.ipynb ghép theo SHA-256 với output/stage1/pronoun-ab/gemma4-pronoun-ab.zip. Tận dụng cấu hình adapter Hugging Face đã chạy trước, kiểm tra checksum và checkpoint. Notebook xuất báo cáo, bản dịch ghép cặp, blind.csv và key.csv để đọc mù.
+
+- Đo từng prompt trước khi dịch bằng tokenizer Gemma-4-E4B. Mặc định notebook chạy 147 cặp khác đầu vào (34 val, 113 case). 42 cặp val và 54 cặp chương 106–110 trùng hoàn toàn, có thể chạy kèm bằng CHANGED_ONLY=False. Ghi cặp nhân vật thay đổi trong blind.csv để tra cứu. Thêm --rules vào bước 6c để chạy bản thử mà không đổi CSV đang dùng.
+
+- Ghi quy trình dùng gói riêng tư, chạy QA bằng CSV B, dựng lại gói và cách đọc kết quả vào experiments/README.md.
+
+- Kiểm tra lại 3.002 đoạn Excel. Trong 1.893 đoạn đủ điều kiện QA, 1.884 có hướng dẫn và 9 đoạn thuộc hai khóa trống. Bản B có 47 đoạn bị gắn cờ trước khi đối chiếu 24 ngoại lệ, còn 25 sau đối chiếu. Trong 18 đoạn phát sinh ở lần rà trước, còn 48:77 và 48:140 cần đọc thủ công. Chạy riêng bước 6c trên chương 32 và 48, ghi output/stage1/pronoun-ab/qa_ch32_48.md. Đây là kết quả kiểm tra bản dịch tham chiếu.
+- Bộ kiểm thử có 814 ca đạt và 35 ca bỏ qua. Chạy lại riêng bundle đạt 90/90. Đối chiếu SHA-256 bản sao lưu, CSV B và nội dung gói Kaggle. Kiểm tra token cho 390 prompt duy nhất, trong đó 294 prompt chạy mặc định. Thử quy trình chấm và xuất ZIP bằng dữ liệu giả lập. Chờ kết quả dịch Gemma-4-E4B trên Kaggle trước khi áp dụng bản B vào SQL.
+
+## 2026-12-17 — Chốt phương án sau khi đọc kết quả Kaggle A/B
+
+- Kiểm tra gói pronoun-ab-results.zip và đối chiếu 294 lượt dịch với đầu vào. Chấm chéo 311 đoạn val theo hai bộ quy tắc, đọc sáu đoạn thay đổi cảnh báo và kiểm tra ảnh hưởng của trần 32 dòng. Ghi phân tích vào [docs/STAGE1_PRONOUN_AB.md](docs/STAGE1_PRONOUN_AB.md).
+- Tạo output/stage1/pronoun-ab/pronoun_rules_selected.csv từ bản A. Chọn bốn chiều Koharu ↔ Hanako, Shiroko → Mika và Saori → Atsuko từ B. Kiểm tra đủ 353 khóa, giữ 345 Y và 8 N. Giữ seed chính, SQL, Excel và dữ liệu thử nguyên trạng.
+- Mô phỏng thay bốn dòng trong các ngữ cảnh đã đóng gói. 95 đầu vào khớp A, 27 khớp B, còn 25 đầu vào khác cả hai. Chưa chạy model cho phương án kết hợp.
+
+## 2026-12-17 — Đồng bộ phương án kết hợp và kiểm tra hội thoại
+
+- Đối chiếu SHA-256 bản A và bản chọn đã duyệt. Sao lưu 4 tệp seed, 5 Excel, các CSV thử và bảng ngoại lệ vào data/backups/seed_pronouns_hybrid_20261217/before.zip. Lưu 346 quy tắc, 155 nhân vật và 20.175 bộ khóa đoạn/người nói/người nghe từ ContextTranslate vào sql.json. Kiểm tra nội dung ZIP, JSON và ghi sha256.json trước khi sửa.
+
+- Dùng seed_rules của bước 5 trong giao dịch SQL, chỉ cập nhật RuleId 193, 543, 545 và 583. Thay pronoun_rules.csv bằng bản chọn đã kiểm tra. Kết nối lại và đối chiếu 345 dòng Y, giữ 8 dòng N ngoài lần nhập, 346 quy tắc SQL kể cả lịch sử. Các trường đã đổi chỉ gồm SelfPronoun, AddressPronoun và Notes. Nhân vật và 20.175 bộ khóa nhãn không đổi.
+
+- Thêm src/shared/dialogue_qa.py để suy vai từ lời dẫn, lời gọi tên và câu đáp có căn cứ trong EN. Tách gợi ý khỏi nhãn đã duyệt. Kiểm tra đổi đại từ trong một lượt và giữa các lượt cùng chiều, tách theo chương, khoảng trống, ngắt cảnh, quy tắc và trạng thái.
+- Đưa gợi ý EN vào hai lượt auto_label, đổi phiên bản cache sang v2. Bước 6c hỗ trợ kiểm tra hội thoại cả có nhãn và không nhãn. Đưa số liệu và cảnh báo vào QA hằng ngày, dashboard và Excel của audit-seed. Không biến gợi ý thành nhãn SQL.
+- Nối QA hội thoại với s3_checks khi kết quả đúng cấu trúc. Dùng quy tắc trong ngữ cảnh và tên nhân vật, thêm cờ mềm dialogue_review, không tính vào xếp hạng thử lại. Đổi QA_VERSION sang 3. Giữ nguyên mẫu prompt dịch.
+
+- Sau khi đối chiếu nhãn, giới hạn lời dẫn theo mệnh đề, phân biệt tên gọi và tự giới thiệu, xử lý hậu tố -chan/-san/-sama/-senpai và nhiều người nghe. Chỉ nối lời qua đoạn im lặng khi có bằng chứng cùng người nói ở cả hai phía. Đánh dấu mâu thuẫn trong auto_label, giữ cột nhãn chính. Bổ sung hướng dẫn vào README của Stage 1.
+- Thêm 12 kiểm thử ở src/shared/test_dialogue_qa.py, tests/stage1/test_dialogue.py và tests_s3/test_s3_checks.py. Chạy run_tests.py ngoại tuyến, 826 ca đạt và 35 ca bỏ qua trên 861 ca. Kiểm tra bước 6c với Excel 32/48. Chạy QA trên 686 đoạn chương 106–110, gặp lại đoạn VI 26 chương 108 chưa căn được và 12 mục cần duyệt. Chạy riêng 106–107, 109–110 xuất được workbook. Không sửa nguồn hay nhãn.
+- Chạy audit-seed với SQL, báo cáo output/stage1/dialogue/audit/dashboard.html. 3.002/3.002 đoạn khớp SQL, 17 mục hội thoại gồm 13 mơ hồ, 3 người nghe khác hoặc trống (5:274, 10:64, 48:112) và một lượt đổi cách xưng (48:78). Trên chính dữ liệu dùng để điều chỉnh, 111/111 gợi ý người nói, 226/229 người nghe và 25/25 cặp đầy đủ trùng Excel. Chưa đo trên tập độc lập. Giữ 2 quy tắc trống, 5 nhân vật chỉ có trong SQL (Hatsune Miku, Misaka Mikoto, Prefect Team Head, Saten Ruiko, Shokuhou Misaki) và 1 quy tắc lịch sử của Prefect Team Head. Bản sao trước giao dịch có các bản ghi này.
+- Chạy lại s3_checks trên 294 đầu ra từ pronoun-ab-results.zip và ngữ cảnh đúng mã prompt. Cờ dialogue_review xuất hiện ở B 29:216 (đổi từ em ở 214 sang chị) và B 48:29 (trộn tôi và em). Không chạy lại mô hình, không gọi API gán nhãn. Chưa thể kết luận chất lượng dịch đã tăng.
+
+## 2026-12-17 — A/B gợi ý người nói và người nghe cho Gemma-4-E4B
+
+- Thêm experiments/compare_dialogue.py. Dựng A từ SQL sau khi chốt bốn quy tắc. B chỉ thêm tên có dấu hiệu trực tiếp từ EN trong ô vai sẵn có của prompt v2. Loại trường hợp mơ hồ và hai kiểu suy đoán gián tiếp. Cả hai giữ cấu hình 32 dòng và 36 đoạn. Không thay seed, SQL, mẫu dịch chính hoặc bundle huấn luyện.
+- Tạo output/stage1/dialogue-ab/gemma4-dialogue-ab.zip và experiments/gemma4_dialogue_ab.ipynb, khóa phiên bản model và adapter theo lần chạy trước. Kiểm tra SHA-256 gói, adapter và từng prompt. Chỉ dịch mặc định 216/314 cặp, gồm 60 val, 23 new, 133 case. Có 397 gợi ý gồm 29 đủ hai vai, 123 chỉ người nói và 245 chỉ người nghe. Val có hai gợi ý khác nhãn, 10:64 và 48:112. Giữ nguyên để đánh giá rủi ro.
+- Chấm cả hai đầu ra bằng bản ghi A và cùng nhãn val, tách QA hội thoại khỏi điểm đối chiếu nhãn. Bổ sung by_role.csv và paragraphs.csv, đọc mù, khôi phục checkpoint và hướng dẫn experiments/README.md. Gói kết quả mặc định là dialogue-ab-results.zip.
+- Thêm tests/stage1/test_compare_dialogue.py kiểm tra độc lập nhãn, lọc gợi ý mơ hồ và hiển thị vai khi chỉ có người nghe. Kiểm tra ngoại tuyến các chế độ thử, mặc định và đầy đủ bằng đầu ra giả lập. Đọc được cả ZIP và thư mục giải nén, kiểm tra mã băm, khôi phục và xuất báo cáo. Tokenizer Gemma xác nhận 530 prompt riêng biệt. Mặc định 432 lượt, dài nhất 2.443 token đầu vào, có 550 đoạn val chấm được mỗi nhánh khi cấu trúc đủ. Chưa chạy sinh trên GPU.
+
+- Chạy 249 kiểm thử Stage 1, tất cả đạt. Cập nhật Graphify sau thay đổi mã Python. Sáu tệp SQL không được phân tích vì môi trường thiếu tree_sitter_sql. Không sửa tệp SQL.
+
+## 2026-12-18 — Phân tích A/B gợi ý người nói và người nghe
+
+- Đối chiếu gói đầu vào, metadata và 432 bản dịch với 5.940 hàng theo đoạn. Chấm lại val từ đầu ra thô, đối chiếu quy tắc thực sự có trong prompt và đọc các đoạn đổi nghĩa. Ghi kết quả và đề xuất vào [docs/STAGE1_DIALOGUE_AB.md](docs/STAGE1_DIALOGUE_AB.md).
+- Đề xuất giữ A. Trên 550 đoạn val, cờ từ ngữ giảm 28 xuống 26, nghi đảo vai tăng 2 lên 3. Ở 109 đoạn gắn gợi ý, tổng số đoạn có cờ tăng 3 lên 5. Cần rà dữ liệu và đo lại 98 đoạn thiếu quy tắc trước khi thay đổi cách chọn ngữ cảnh. Không thay seed, SQL, nhãn, prompt hoặc tạo bundle mới.
+
+## 2026-12-18 — Giữ prompt A và rà soát dữ liệu trước khi train lại
+
+- Theo quyết định của người dùng, giữ A (không thêm gợi ý vai hội thoại). Đọc SQL ở chế độ chỉ đọc, đối chiếu 5 Excel, seed, cấu hình và hai bản JSONL trong data/export và drive_bundle. Lưu ảnh chụp tạm phục vụ tính toán cục bộ trong output/stage1/train-audit-20261218.
+- Dựng thử trong bộ nhớ theo cấu hình A với 36 đoạn gần nhất và trần 32 dòng. Đếm lại token bằng tokenizer Gemma-4-E4B cục bộ, gồm cả bản dịch. Căn thử lại các tệp nguồn EN/VI chương 1–110, đối chiếu với 20.175 đoạn SQL chương 1–105. Chưa ghi vào dữ liệu, sửa pipeline hoặc xuất bundle.
+
+- Tạo [review.xlsx](output/stage1/train-audit-20261218/review.xlsx) để ghi quyết định cho 21 mục, tra 105 chương, 2.232 đoạn có cờ hoặc thuộc nhóm cần xem, 2.955 mẫu train thử và 21 mã kiểm tra đầu vào. Đã rà QA hội thoại, các đoạn gộp và các bản dịch bị mất ý. Chưa áp dụng bất kỳ đề xuất nào.
+
+- Tạo [dashboard.html](output/stage1/train-audit-20261218/dashboard.html) tra 20.175 đoạn, kèm câu liền kề và đề xuất theo mã trong Excel. Đối chiếu lại 98/550 đoạn A/B thiếu cặp đúng vai và chế độ. Thử riêng trên val trong bộ nhớ, trần 40, 48 và 9.999 khôi phục lần lượt 8, 17 và 46 trong 98 đoạn này. Không đổi mặc định hay sinh bản dịch mới.
+
+- Bổ sung cảnh báo tại 85:1 trên cả hai báo cáo vì căn lại trả về VI trống trong khi SQL và Excel có bản dịch đã duyệt. Giữ nguyên val. Đã kiểm tra chức năng tra cứu, lọc và mở ngữ cảnh của HTML ở chiều rộng 390 và 1.280 px.
+
+- Xác minh lại 6 sheet, 21 mục duyệt, số mẫu, liên kết mã đoạn, dữ liệu nhúng HTML và SHA-256 của 21 tệp đầu vào. Dọn 7 tệp tạm do lượt rà soát này tạo. Chỉ giữ hai báo cáo cục bộ và nhật ký. Kết quả dự kiến 17.223 đoạn train riêng biệt và 1.029 đoạn val. Mẫu 1.907 vượt 17 token. Chờ duyệt trước khi sửa dữ liệu hoặc tạo bundle.
+
+## 2026-12-18 — Làm sạch dữ liệu train theo A
+
+- Sao lưu Excel lịch sử, seed, nguồn EN/VI, bản xuất đang dùng, cấu hình và báo cáo duyệt vào data/backups/stage1-train-cleanup-20261218/files-before.zip. Kiểm tra CRC và lưu SHA-256 của từng tệp. Phạm vi duyệt gồm P0.1–P0.10 và P1.1–P1.8, cùng đợt 2 căn chỉnh và đợt 3 văn phong, nhãn.
+
+- Sao lưu và kiểm tra 20.175 đoạn SQL cùng các bảng Chapters, Characters và PronounRules trong data/backups/stage1-train-cleanup-20261218/sql-before.zip.
+
+- Áp dụng 681 cập nhật có điều kiện trên SQL. Sao chép 10 đoạn đã xác nhận liên quan sang ba Excel chính, giữ ID và nhãn xác nhận cũ. Bản trước/sau từng trường và lý do trong data/backups/stage1-train-cleanup-20261218/changes.json. Đưa 66 bản sửa tự động vào data/transfer_and_annotation/stage1_reviewed_paragraphs.json để lần nhập sau chỉ áp dụng khi đúng mã và cả hai băm nguồn khớp.
+- P0.1–P0.9. Sửa 9:227, khôi phục nội dung 52:51–52, 76:67, 56:27 và 105:26. Đưa lời dịch về đúng đoạn tại 24:112–113, 72:30–31, 79:85–87 và 84:82–83, giữ định danh. Sửa thêm các lượt lệch tại 31:190–193, 55:215–216 và 15:176–178, giữ phần ghi chú ngoài dữ liệu train.
+- P1.1–P1.7. Sửa thành ngữ tại 103:148–149, bổ sung Misaki ở 5:274, đổi cách xưng của Atsuko tại 9:124 và chuẩn hóa tiền tố trích xuất, dấu thoại, khẩu ngữ và lỗi chữ có căn cứ. Giữ sắc thái lời thoại 89:118, giữ các ngoại lệ mật khẩu và ngôi ba. Đánh dấu 73:23 cần thêm căn cứ xác định người nói. Giữ val hiện tại.
+- Đợt 2. Ghi mức căn lại cho các đoạn 101–105 có EN/VI trùng từng chữ, và không coi các mức tự động là nhãn đã xác nhận. Chặn đầu cặp 2 EN → 1 VI còn cờ trong đích train tự động và ngữ cảnh trước. Cặp gộp 1 EN → 2 VI có thể dùng nếu cả hai phần thực sự dịch cùng nguồn.
+
+- P0.10. Bước export đo prompt và đích bằng tokenizer khi được cấu hình. Với mẫu train quá dài, thử rút ví dụ cũ trước, sau đó mới rút ngữ cảnh trước, rồi tính lại mã băm ngữ cảnh. Xuất thật dừng nếu bản rút vẫn quá trần. Xem trước báo số token còn vượt. Với Gemma-4-E4B dùng tokenizer cục bộ qua `--tokenizer` và trần `--max-seq 3072`.
+- Kiểm tra 66 bản sửa khi chạy lại trên 37 chương. Mỗi bản áp dụng với EN và VI gốc, bỏ qua khi nội dung nguồn không khớp. Đối chiếu năm workbook với bản sao và SQL, xác nhận 11 ô thay đổi trong 10 đoạn; hai workbook chỉ chứa val dùng nguyên tệp. SHA-256 của seed, nguồn EN–VI và bundle cũ khớp bản sao.
+- Chạy 249 kiểm thử Stage 1 thành công với `unittest discover`. Chạy `graphify update .` thành công. Môi trường Graphify hiện thiếu tree_sitter_sql cho các tệp SQL.
+
+- P1.8. So sánh cùng mẫu train giữa cách chọn hiện tại và cách luân phiên trong tối đa 24 ứng viên gần nhất cùng mức liên quan cho prompt không nhãn. Tỷ lệ bốn ví dụ phổ biến nhất từ 42.04% xuống 6.81%. Số cặp ví dụ riêng từ 571 lên 637. Giữ chính sách chọn ví dụ A trong bản chính. Phép thử đo phân bố và token, chưa đo lại chất lượng dịch.
+- Đối chiếu sau sửa. Train có 2959 mẫu, 17269 đoạn riêng, 30498 lượt đích. Val có 1029 đoạn riêng. Không có rò vị trí hoặc ví dụ từ val. Gemma-4-E4B đo tối đa 3062 token train sau khi rút gợi ý ở 1 mẫu, giữ toàn bộ đích.
+- Ghi 1207 quyết định và cờ theo đoạn trong [cleanup-decisions.csv](output/stage1/train-audit-20261218/cleanup-decisions.csv). Còn 128 đoạn low trong mẫu train và 2 đoạn train tự động chưa có mức căn. Các cảnh báo này vẫn cần đọc theo ngữ cảnh. QA xưng hô có 4 cờ train, 19 cờ val. Chưa công bố bundle.
+
+## 2026-12-18 — Đợt 4 và 5 Stage 1
+
+- Sao lưu 20.175 đoạn SQL, seed chỉnh đoạn, cấu hình, runbook và 5 workbook. Kiểm lại đúng 128 đoạn low và 2 đoạn thiếu mức căn có trong train. Đọc EN–VI, xem các đoạn lân cận với các trường hợp có dấu hiệu thiếu ý, đổi vai hoặc lệch ranh giới.
+- Sửa 36 đoạn tự động trong SQL, ghi mức mid sau đối chiếu và giữ ID. Hai đoạn 101:6–7 nay có câu độc thoại của Ayane đúng vị trí. Khôi phục các chi tiết bị thiếu hoặc bị thêm ở những đoạn còn lại, gồm 28:154, 29:247, 38:295, 50:33 và 95:153. Giữ nguyên 88 cặp đủ ý chính và đánh dấu 6 trường hợp cần thêm ngữ cảnh. Bảng từng đoạn nằm ở output/stage1/train-audit-20261218/alignment-followup.csv, bản sao và thay đổi từng trường nằm ở data/backups/stage1-export-qa-20261218.
+- Đồng bộ các bản sửa vào stage1_reviewed_paragraphs.json. Bản sửa chỉ theo lại khi số đoạn và băm EN–VI gốc khớp, giữ lịch sử nhãn và tập val.
+- Thêm lựa chọn export `--example-selection diverse` để luân phiên trong tối đa 24 ứng viên trước chunk cùng mức liên quan. Giữ tối đa hai ví dụ, tìm cặp có hai nhân vật trước. Áp dụng cho prompt train không nhãn. Ghi lựa chọn vào báo cáo và manifest.
+
+- Cập nhật mục [Xuất riêng và kiểm tra](src/STAGE1_PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md#xuất-riêng-và-kiểm-tra) với hai lệnh xem trước dùng tokenizer Gemma, trần 3.072 và thư mục báo cáo riêng. Người dùng có thể chọn mã READY để tự xuất bằng resume.
+- Chạy 251 kiểm thử Stage 1 thành công và cập nhật Graphify. Graphify vẫn báo thiếu tree_sitter_sql cho phần đồ thị SQL. Audit seed tại output/stage1/final-export-qa/runs/20261218T020407Z-e8178e0e xác nhận 3.002 dòng Excel khớp SQL, không thiếu tên và không mơ hồ bí danh. Báo cáo REVIEW còn 2 quy tắc trống, 6 mục chỉ có ở SQL và 16 cờ hội thoại trong nhóm có nhãn.
+
+- Kiểm lại sau khi ghi SQL. Hai đoạn 101:6–7 có mức căn và vẫn nằm trong train. Bản xem trước có 2959 mẫu train, 17269 đoạn train riêng, 1029 đoạn val. Còn 94 đoạn low và 0 đoạn tự động thiếu mức căn trong train. QA preflight qua 1611 chunk, có 1451 prompt chạm chính sách cắt 32 dòng. Cả hai biến thể có cùng đích và val, không phát hiện chồng lấn hay ví dụ lấy từ val.
+- So sánh ví dụ sau khi áp trần token. recent có 2864 vị trí ví dụ, 571 cặp riêng, bốn ví dụ phổ biến nhất chiếm 42.04%. diverse có 2863 vị trí, 637 cặp riêng và tỷ lệ 6.81%. Có 1107 mẫu train đổi ví dụ trước bước rút token. Gemma-4-E4B đo tối đa 3062 token với recent và 3013 với diverse. Đo phân bố và độ dài, chưa sinh bản dịch để chấm.
+- QA xưng hô kiểm tra 1884 lượt có quy tắc, cờ train/val lần lượt là 4/19. QA hội thoại có 33/6 cờ train/val. Thử nhập lại 36 bản sửa từ file gốc trên 31 chương thành công. SHA-256 của seed và bundle đang dùng khớp bản sao. Kết quả QA lưu tại data/backups/stage1-export-qa-20261218/verification.json. Người dùng tự công bố bundle theo runbook.
+
+## 2026-12-18 — Chốt Stage 1 với bundle đã xuất
+
+- Sửa liên kết hướng dẫn Stage 1 ở đầu nhật ký. Kiểm tra trực tiếp drive_bundle do người dùng xuất theo phương án A, chọn ví dụ recent. Manifest v2 có 2.959 mẫu train, 76 val và 80 val_labeled. Các mã băm JSONL hợp lệ. Bốn tệp Python đi kèm trùng bản chuẩn trong src/shared và bản Kaggle đang dùng.
+- Chạy 866 kiểm thử offline, gồm 35 trường hợp bỏ qua theo điều kiện môi trường. Cả 90 kiểm thử Stage 2 với bundle thật đều đạt. Các bản sao lệch do sync_shared.py check báo nằm trong checkout tạm hoặc thư mục kết quả lịch sử.
+- Mốc Git gồm mã, kiểm thử và tài liệu Stage 1. Bundle, workbook, seed, bản sửa theo đoạn và bản sao SQL được lưu cục bộ theo quy ước dữ liệu của dự án.

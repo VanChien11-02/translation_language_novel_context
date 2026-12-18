@@ -17,7 +17,7 @@ python src/STAGE1_PREPARE_DATA_TRAIN/steps/step2_check_db.py
 
 ## Chọn schema
 
-- Mặc định cài đầy đủ 21 bảng. Hai bảng review đã có trong script đầy đủ. Migration riêng dành cho DB cũ.
+- Mặc định cài đầy đủ 20 bảng. Hai bảng review đã có trong script đầy đủ. Migration riêng dành cho DB cũ.
 - Với DB mới chỉ chạy workflow hiện tại, đặt biến dưới đây trong cùng phiên SSMS trước khi chạy script đầy đủ. Chế độ gọn không tạo CharacterRelationships và ContextFacts. Các bảng có sẵn giữ nguyên. Xóa giá trị phiên bằng lệnh thứ hai sau khi cài.
 
 ```sql
@@ -34,7 +34,7 @@ Muốn bổ sung hai bảng, dùng chế độ đầy đủ ở phiên mới. Ki
 
 | Tác vụ | Nguồn | Nơi lưu |
 | --- | --- | --- |
-| `stage1.py prepare` | Excel và seed đã kiểm tra | Đoạn, nhân vật, quan hệ, cách xưng hô, cảnh và thuật ngữ |
+| `stage1.py prepare` | Excel và seed đã kiểm tra | Đoạn, nhân vật, quan hệ, cách xưng hô và thuật ngữ |
 | `step13_ingest.py` | Cặp EN–VI chưa gán nhãn | Chương và đoạn song ngữ |
 | `s3_ingest.py` | EN chương mới | `Chapters` và `ChapterParagraphs` |
 | `s3_import.py` | Pending và run đã dịch | Job, chunk và ngữ cảnh đã dùng |

@@ -37,6 +37,8 @@ from itertools import combinations
 
 import s3_common as C
 
+import seed_layout
+
 RULE_FIELDS = ["speaker", "listener", "mode", "state", "self", "address", "refer", "start_chapter", "start_para", "end_chapter", "end_para", "confirmed", "note"]
 REVIEW_FIELDS = RULE_FIELDS + ["reason"]
 PROMPT_VERSION = "en1"
@@ -391,7 +393,7 @@ def append_rows(path, fields, rows, backup=True):
         if header:
             cols = header
         if backup:
-            shutil.copyfile(path, path + ".bak")
+            shutil.copyfile(path, seed_layout.backup(path))
         with open(path, "rb") as f:
             f.seek(-1, os.SEEK_END)
             need_nl = f.read(1) != b"\n"
@@ -442,8 +444,12 @@ def main(argv=None):
     except ValueError as e:
         ap.error(str(e))
 
-    rules_path, review_path = os.path.join(args.seed_dir, "pronoun_rules.csv"), os.path.join(args.seed_dir, "pronoun_rules_review.csv")
+    rules_path, review_path = os.path.join(args.seed_dir, "pronoun_rules.csv"), seed_layout.proposal(args.seed_dir, "pronoun_rules_review.csv")
     roster, rules = Roster(read_rows(os.path.join(args.seed_dir, "characters.csv"))), read_rows(rules_path)
+    pending = seed_layout.proposal(args.seed_dir, "pronoun_rules.csv")
+    if pending != rules_path and os.path.isfile(pending):
+        rules.extend(read_rows(pending))
+    rules_path = pending
     chapters_paras = load_en(args.en, wanted)
     gaps = find_gaps(roster, rules, chapters_paras, cfg)
     patterns = analog_patterns(rules, cfg.teacher, cfg.min_support)

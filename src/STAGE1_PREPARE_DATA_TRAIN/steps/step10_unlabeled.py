@@ -29,8 +29,8 @@ from dataclasses import asdict, dataclass, replace
 
 from step3_import_db import BOOK_KEY, get_book_id
 from step7_chunking import chunk_paras
-from step9_context import (GENDER_VI, NO_LISTENER, PT, load_world, parse_names, render, word_rx,
-                           glossary_for, search_text, may_match)
+from step9_context import (GENDER_VI, NO_LISTENER, PT, load_world, parse_names, has_pronouns, render, word_rx,
+                           character_mentions, glossary_for, search_text, may_match)
 
 import para_mode as PM          # src/shared: đoán mode từ văn bản (dùng chung train / dịch)
 
@@ -45,12 +45,18 @@ class PronounConfig:
                       dù tên không xuất hiện (chỉ để chọn dòng rule; khối <characters> vẫn chỉ gồm người được nhắc tên)
     hero_first      : trong cùng nhóm ưu tiên, cặp có nhân vật chính (người nói hoặc người nghe) xếp trước
     narrator_local  : dòng Narrator (cách người dẫn truyện gọi nhân vật) chỉ cho người được nhắc tên trong chunk
-    protagonist     : tên nhân vật chính"""
+    protagonist     : tên nhân vật chính
+    recent_paragraphs: ưu tiên chunk và N đoạn trước khi xét phần còn lại của chương
+    confirmed_aliases: nhận diện thêm bí danh SQL đã xác nhận và không mơ hồ
+    reorder_only_when_truncated: giữ thứ tự cả chương nếu mọi dòng đều vừa trần"""
     max_lines: int = 32
     open_presence: bool = True
     hero_first: bool = True
     narrator_local: bool = True
     protagonist: str = "Sensei"
+    recent_paragraphs: int = 0
+    confirmed_aliases: bool = False
+    reorder_only_when_truncated: bool = False
 
 
 DEFAULT = PronounConfig()
@@ -78,21 +84,55 @@ def config_from_dict(d):
 
 
 # ---------------------------------------------------------------- ai CÓ MẶT, chỉ dựa vào văn bản
-def present_characters(w, text):
+def classify_aliases(pairs, names, forms):
+    """One owner per spelling. Canonical names and glossary take precedence."""
+    owners = {}
+    for owner, alias in pairs:
+        if alias and alias.strip():
+            owners.setdefault(alias.strip().casefold(), set()).add(owner)
+    terms = {term.casefold() for term in forms}
+    canonical = {name.casefold(): cid for name, cid in names.items()}
+    safe, ambiguous = {}, {}
+    for alias, ids in owners.items():
+        if len(ids) != 1:
+            ambiguous[alias] = "Nhiều nhân vật"
+        elif alias in terms:
+            ambiguous[alias] = "Trùng thuật ngữ hoặc biến thể"
+        elif alias in canonical:
+            if canonical[alias] not in ids:
+                ambiguous[alias] = "Trùng tên nhân vật khác"
+        elif any(owner not in ids and word_rx(name).search(alias) for name, owner in canonical.items()):
+            ambiguous[alias] = "Chứa tên nhân vật khác"
+        else:
+            safe[alias] = next(iter(ids))
+    return safe, ambiguous
+
+
+def alias_index(w):
+    if "_aliases" not in w:
+        names = {c["name"]: c["id"] for c in w["chars"].values()}
+        forms = (f for g in w["glossary"] for f in (g.get("forms") or [g["src"]]))
+        w["_aliases"] = classify_aliases(w.get("confirmed_aliases", ()), names, forms)
+    return w["_aliases"]
+
+
+def present_characters(w, text, use_aliases=False):
     """Danh sách CharacterId theo thứ tự xuất hiện đầu tiên trong văn bản.
     Người: tên xuất hiện nguyên từ trong text. Nhóm (vd 'Arona, Plana'): chỉ khi MỌI thành viên đều có mặt."""
     # Only active inside a single export with a fixed character catalogue.
     cache = w.get("_presence_cache")
-    if cache is not None and text in cache:
-        return list(cache[text])
-    hits = []
-    folded = search_text(text)
-    for c in w["chars"].values():
-        if c["kind"] == "person" and may_match(c["name"], folded):
-            m = word_rx(c["name"]).search(text)
-            if m:
-                hits.append((m.start(), c["id"]))
-    ids = [i for _, i in sorted(hits)]
+    key = (use_aliases, text)
+    if cache is not None and key in cache:
+        return list(cache[key])
+    hits = list(character_mentions(w["chars"].values(), text))
+    if use_aliases:
+        folded = search_text(text)
+        for alias, cid in alias_index(w)[0].items():
+            if w["chars"][cid]["kind"] == "person" and may_match(alias, folded):
+                match = word_rx(alias).search(text)
+                if match:
+                    hits.append((match.start(), cid))
+    ids = list(dict.fromkeys(i for _, i in sorted(hits)))
     present = set(ids)
     for c in sorted(w["chars"].values(), key=lambda c: c["id"]):
         if c["kind"] == "group":
@@ -102,7 +142,7 @@ def present_characters(w, text):
     if cache is not None:
         if len(cache) >= 8:
             del cache[next(iter(cache))]
-        cache[text] = tuple(ids)
+        cache[key] = tuple(ids)
     return ids
 
 
@@ -131,7 +171,7 @@ def build_context_unlabeled(w, chunk, scope_text="", cfg=None):
     cfg = cfg or DEFAULT
     text = "\n".join(p["source"] for p in chunk)
     pstart, pend = chunk[0]["pos"], chunk[-1]["pos"] + 1
-    named = present_characters(w, text + ("\n" + scope_text if scope_text else ""))
+    named = present_characters(w, text + ("\n" + scope_text if scope_text else ""), cfg.confirmed_aliases)
     ids = open_presence(w, named, cfg.protagonist) if cfg.open_presence else named
     order = {cid: n for n, cid in enumerate(ids)}
     idset = set(ids)
@@ -155,7 +195,7 @@ def build_context_unlabeled(w, chunk, scope_text="", cfg=None):
             return 0 if (hero_id is not None and hero_id in (spk, lst)) else 1
         return 0
 
-    local = set(present_characters(w, text))               # có mặt NGAY TRONG chunk
+    local = set(present_characters(w, text, cfg.confirmed_aliases))               # có mặt NGAY TRONG chunk
     items = []
     for cid in ids:                                        # (a) người dẫn truyện gọi nhân vật
         c = w["chars"][cid]
@@ -168,6 +208,8 @@ def build_context_unlabeled(w, chunk, scope_text="", cfg=None):
         if spk not in idset:
             continue
         for r in rs:
+            if not has_pronouns(r):
+                continue
             if r["listener"] is not None and r["listener"] not in idset:
                 continue
             if r["start"] < pend and (r["end"] is None or r["end"] > pstart):
@@ -179,6 +221,19 @@ def build_context_unlabeled(w, chunk, scope_text="", cfg=None):
                                         mode=mode, state=r["state"], self=r["self"], address=r["address"], refer=r["refer"])))
     items.sort(key=lambda x: x[0])
     lines = [d for _, d in items]
+    should_reorder = not cfg.reorder_only_when_truncated or len(lines) > cfg.max_lines
+    if cfg.recent_paragraphs and scope_text and should_reorder:
+        chapter = w.get("paras", {}).get(chunk[0]["chapter"], ())
+        a, b = chunk[0]["para"], chunk[-1]["para"]
+        # A narrower Stage 3 scope must never be widened.
+        if scope_text == "\n".join(p["source"] for p in chapter if not a <= p["para"] <= b):
+            prior = [p["source"] for p in chapter if p["para"] < a]
+            near = "\n".join(prior[-cfg.recent_paragraphs:])
+            preferred = build_context_unlabeled(w, chunk, near, replace(
+                cfg, recent_paragraphs=0, max_lines=len(lines)))[0]["pronouns"]
+            # Keep only eligible chapter rules, including repeated records.
+            rank = {tuple(row.items()): i for i, row in enumerate(preferred)}
+            lines.sort(key=lambda row: rank.get(tuple(row.items()), len(preferred)))
     truncated = max(0, len(lines) - cfg.max_lines)
     lines = lines[:cfg.max_lines]
 
@@ -230,7 +285,7 @@ def invisible_labeled_people(w, chunk, scope_text="", cfg=None):
     """Nhân vật xuất hiện trong NHÃN (người nói/nghe) nhưng không được coi là có mặt, tức là thông tin mà kiểu không nhãn
     không thể biết. 'Có mặt' tính theo cfg (mặc định DEFAULT): nhóm chung chung và nhân vật chính được tính là có mặt."""
     cfg = cfg or DEFAULT
-    named = present_characters(w, "\n".join(p["source"] for p in chunk) + ("\n" + scope_text if scope_text else ""))
+    named = present_characters(w, "\n".join(p["source"] for p in chunk) + ("\n" + scope_text if scope_text else ""), cfg.confirmed_aliases)
     present = set(open_presence(w, named, cfg.protagonist)) if cfg.open_presence else set(named)
     seen = set()
     for p in chunk:

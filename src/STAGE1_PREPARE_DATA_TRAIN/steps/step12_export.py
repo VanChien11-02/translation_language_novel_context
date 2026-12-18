@@ -53,7 +53,7 @@ class AutoPolicy:
                   đóng ” ở đoạn sau) bị cờ oan. True: nếu ngoặc kép của CẢ chunk cân bằng đúng thứ tự thì bỏ qua cờ đó
     offsets     : các độ lệch biên chunk (chương gán nhãn tay dùng OFFSETS; chương không nhãn chỉ cần 1 để giữ dữ liệu gọn)"""
     max_low: int = 1
-    drop_flags: tuple = ("unbalanced_quotes",)
+    drop_flags: tuple = ("unbalanced_quotes", "merge_2src_1tgt")
     len_ratio: tuple = (0.6, 2.0)
     offsets: tuple = (0,)
     balanced_quotes_ok: bool = True
@@ -212,10 +212,15 @@ def make_record(w, chunk, style, gran, split, rng, prev_prob, ex_prob, scope, cf
            "style": style, "split": split, "source_hash": sha("\n".join(p["source"] for p in chunk)),
            "context": ctx, "paras": paras, "prev": prev, "examples": ex,
            "target": [p["target"] for p in chunk]}
-    rec["context_hash"] = sha(json.dumps({"c": ctx, "p": paras, "pv": prev, "ex": ex, "v": PT.TEMPLATE_VERSION},
-                                         sort_keys=True, ensure_ascii=False))
+    rec["context_hash"] = context_hash(rec)
     missing = build_context(w, chunk)[1] if labeled else []
     return rec, extra, missing
+
+
+def context_hash(record):
+    payload = {"c": record["context"], "p": record["paras"], "pv": record["prev"], "ex": record["examples"],
+               "v": PT.TEMPLATE_VERSION}
+    return sha(json.dumps(payload, sort_keys=True, ensure_ascii=False))
 
 
 def prepare_review(wt, val, reviewed, managed, limit):
@@ -257,9 +262,10 @@ def prepare_review(wt, val, reviewed, managed, limit):
 
 
 def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled_val=False,
-              *, reviewed=None, managed=(), review_limit=None):
+              *, reviewed=None, managed=(), review_limit=None, example_selection="recent"):
     rng = random.Random(SEED)
     wt = train_world(w, val)
+    wt["_example_selection"] = example_selection
     missing_val = sorted(ch for ch in val if ch not in w["paras"])
     if missing_val:
         raise ValueError(f"chương val {missing_val} chưa có trong DB (đã nhập bằng step13 / stage1 prepare chưa?)")
@@ -327,7 +333,7 @@ def build_all(w, val, styles, scope, use_auto=True, policy=AUTO, allow_unlabeled
             settings = reviewed[ch]["prompt_settings"]
             rec, extra, _ = make_record(wt, chunk, "unlabeled", "chunk", "train", rng,
                                     settings["use_prev"], settings["use_examples"], settings["scope"],
-                                    S10.config_from_dict(settings["pronoun_config"]) if "pronoun_config" in settings else None)
+                                    S10.config_from_dict(settings["pronoun_config"]) if "pronoun_config" in settings else S10.PronounConfig())
             stats["overlap"] += any(in_val(val, ch, p["para"]) for p in chunk)
             stats["example_leak"] += sum(in_val(val, e["chapter"], e["para"]) for e in extra["examples"])
             out["train"].append(rec)
@@ -362,6 +368,39 @@ def lengths(records, tok=None, *, model="qwen3-4b"):
                 raise ValueError(f"Chat template của tokenizer không khớp model {model}")
             toks.append(len(tok(text, add_special_tokens=False)["input_ids"]))
     return chars, toks
+
+
+def fit_train_budget(records, tok, max_seq, *, model, strict=True):
+    """Chỉ bỏ gợi ý tùy chọn ở mẫu quá dài. Giữ nguồn, quy tắc và toàn bộ đích."""
+    tokenizer, template, adapter = model_template(tok, model)
+
+    def token_count(record):
+        text = template.build_train_text(tokenizer, record["context"], record["paras"], record["target"],
+                                         record["prev"], record["examples"])
+        if adapter["response_part"] not in text:
+            raise ValueError(f"Chat template của tokenizer không khớp model {model}")
+        return len(tokenizer(text, add_special_tokens=False)["input_ids"])
+
+    adjusted = 0
+    for record in records:
+        count = token_count(record)
+        if count <= max_seq:
+            continue
+        shorter = dict(record)
+        while count > max_seq and (shorter["examples"] or shorter["prev"]):
+            if shorter["examples"]:
+                shorter["examples"] = shorter["examples"][1:] or None
+            else:
+                shorter["prev"] = None
+            count = token_count(shorter)
+        if count <= max_seq:
+            shorter["context_hash"] = context_hash(shorter)
+            record.update(shorter)
+            adjusted += 1
+        elif strict:
+            raise ValueError(f"Train chương {record['chapter']} đoạn {record['para_start']}–"
+                             f"{record['para_end'] - 1} vẫn vượt {max_seq} token. Cần chia ở biên đoạn.")
+    return adjusted
 
 
 def summarize(out, stats, tok, val_spec, *, model="qwen3-4b", token_counts=None):
@@ -498,6 +537,8 @@ def main():
     ap.add_argument("--styles", choices=("both", "labeled", "unlabeled"), default="both")
     ap.add_argument("--scope", choices=("chunk", "chapter"), default="chapter")
     ap.add_argument("--tokenizer")
+    ap.add_argument("--max-seq", type=int, help="trần token train khi có tokenizer")
+    ap.add_argument("--example-selection", choices=("recent", "diverse"), default="recent")
     ap.add_argument("--model", default="qwen3-4b", help="Preset model_adapter dùng khi đo token")
     ap.add_argument("--max-pron-lines", type=int, help=f"trần số dòng <pronouns> (mặc định {S10.DEFAULT.max_lines})")
     ap.add_argument("--no-auto", action="store_true", help="bỏ qua các chương không nhãn (nhập bằng step13)")
@@ -511,6 +552,8 @@ def main():
     ap.add_argument("--include-reviewed", action="store_true", help="thay mẫu train của chương review bằng chunk đã chốt")
     ap.add_argument("--review-limit", type=int, help="giới hạn số chunk review xuất, ưu tiên bản sửa meaning")
     args = ap.parse_args()
+    if args.max_seq is not None and (args.max_seq < 1 or not args.tokenizer):
+        ap.error("--max-seq cần --tokenizer và giá trị dương")
     if args.review_limit is not None and (not args.include_reviewed or args.review_limit < 0):
         ap.error("--review-limit cần --include-reviewed và số không âm")
     if args.include_reviewed and args.styles == "labeled":
@@ -525,7 +568,8 @@ def main():
             from transformers import AutoTokenizer
         except ImportError:
             raise SystemExit("Cần cài: pip install transformers")
-        tok = AutoTokenizer.from_pretrained(args.tokenizer)
+        options = {"extra_special_tokens": {}} if args.model == "gemma-4-e4b" else {}
+        tok = AutoTokenizer.from_pretrained(args.tokenizer, **options)
 
     from step2_check_db import get_conn
     conn = get_conn()
@@ -538,9 +582,12 @@ def main():
         conn.close()
     out, stats = build_all(w, parse_val(args.val), styles, args.scope, use_auto=not args.no_auto, policy=policy,
                            allow_unlabeled_val=args.allow_unlabeled_val, reviewed=reviews, managed=managed,
-                           review_limit=args.review_limit)
+                           review_limit=args.review_limit, example_selection=args.example_selection)
     if stats["overlap"] or stats["example_leak"]:
         raise SystemExit("Phát hiện rò rỉ train/val, không ghi file.")
+    if args.max_seq:
+        adjusted = fit_train_budget(out["train"], tok, args.max_seq, model=args.model, strict=not args.dry_run)
+        print(f"Mẫu train đã rút gợi ý tùy chọn: {adjusted}")
     report = summarize(out, stats, tok, args.val, model=args.model)
     print(report)
     if args.dry_run:
@@ -548,7 +595,8 @@ def main():
         return
     write_files(args.out, out, report, args.val, styles, args.scope,
                 extra=dict(auto_chapters=stats["auto_chapters"], auto_policy=asdict(policy) if stats["auto_chapters"] else None,
-                           unlabeled_val=stats["unlabeled_val"], **({"review": stats["review"]} if reviews is not None else {})))
+                           unlabeled_val=stats["unlabeled_val"], example_selection=args.example_selection,
+                           **({"review": stats["review"]} if reviews is not None else {})))
     print(f"\nĐã ghi vào: {args.out} (thư mục drive_bundle là gói để upload lên Drive)")
 
 

@@ -40,7 +40,7 @@ from steps import step10_unlabeled as S10
 from steps.step3_import_db import BOOK_KEY, get_book_id
 from steps.step6_resolve_rules import resolve_rule
 from steps.step7_chunking import chunk_paras
-from steps.step9_context import NO_LISTENER, load_world
+from steps.step9_context import NO_LISTENER, has_pronouns, load_world
 
 DEFAULT_SCOPES = ("chunk", "prev", "chapter", "window:8", "window:12", "window:16", "window:20")
 DEFAULT_CAPS = (12, 16, 20, 24)
@@ -135,7 +135,7 @@ def gold_dialogue(w, chunk, only_confirmed=True):
             skipped += 1
             continue
         rule = resolve_rule(w["rules"], p["spk_id"], p["lst_id"], p["mode"], p["state"], p["pos"])
-        if rule is None:
+        if rule is None or not has_pronouns(rule):
             missing.append(dict(chapter=p["chapter"], para=p["para"], speaker=p["spk"],
                                 listener=p["lst"] or NO_LISTENER, mode=p["mode"], state=p["state"] or "normal"))
             continue

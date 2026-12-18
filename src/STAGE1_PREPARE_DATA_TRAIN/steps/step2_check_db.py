@@ -19,7 +19,6 @@ REQUIRED = {
                           "ListenerId", "SceneState", "SceneBreak", "IsConfirmed", "AlignConf", "Flags"],
     "PronounRules": [],
     "GlossaryTerms": [],
-    "ChapterScenes": [],
     "CharacterAliases": ["CharacterId", "AliasName", "AliasType", "IsConfirmed"],
 }
 

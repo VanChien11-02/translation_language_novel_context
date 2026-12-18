@@ -16,6 +16,7 @@ Dùng thử:
   python step11_prev_examples.py --stats"""
 import argparse
 from bisect import bisect_left
+from hashlib import sha256
 from collections import Counter
 
 from step3_import_db import BOOK_KEY, get_book_id
@@ -26,6 +27,7 @@ from step10_unlabeled import (SCOPES, build_context_unlabeled, leaks_labels, par
 
 PREV_COUNT = 2         # số đoạn trước chunk đưa vào <prev>
 MAX_EXAMPLES = 2
+EXAMPLE_ROTATION_WINDOW = 24
 MAX_EXAMPLE_CHARS = 300    # ví dụ quá dài chiếm chỗ vô ích
 MIN_EXAMPLE_CHARS = 15     # ví dụ quá ngắn ("Ehehe.") không cho thấy gì về xưng hô
 DEFAULT_SCOPE = "chapter"  # phạm vi 'ai có mặt' cho kiểu không nhãn (chọn từ --stats của bước 10)
@@ -38,7 +40,9 @@ def blank(t):
 def prev_ok(p):
     """Đoạn có dùng làm <prev> được không: có bản dịch, không phải đoạn '(gộp ...)', không căn kém (low/none).
     Đoạn từ chương nhập bằng step13 có p['align']; chương gán nhãn tay thì align = None và luôn được chấp nhận."""
-    return not blank(p["target"]) and not str(p["target"]).startswith("(gộp") and p.get("align") not in ("low", "none")
+    return (not blank(p["target"]) and not str(p["target"]).startswith("(gộp")
+            and p.get("align") not in ("low", "none")
+            and (p.get("conf") or "merge_2src_1tgt" not in (p.get("flags") or "")))
 
 
 # ---------------------------------------------------------------- <prev>
@@ -125,6 +129,17 @@ def pick_examples_unlabeled(w, chunk, scope_text="", k=MAX_EXAMPLES):
     present = set(present_characters(w, text))
     cands = earlier(w, chunk[0]["pos"])
     both = [p for p in cands if p["spk_id"] in present and p["lst_id"] in present]
+    if w.get("_example_selection") == "diverse":
+        start = chunk[0]["pos"]
+
+        def rotate(pool):
+            return sorted(pool[:EXAMPLE_ROTATION_WINDOW],
+                          key=lambda p: sha256(f"{start}:{p['pos']}".encode()).digest())
+
+        if len(both) >= k:
+            return take(rotate(both), k, distinct=True)
+        only_spk = [p for p in cands if p["spk_id"] in present and p["lst_id"] not in present]
+        return both + take(rotate(only_spk), k - len(both), distinct=True)
     if len(both) >= k:
         return take(both, k, distinct=True)
     only_spk = [p for p in cands if p["spk_id"] in present and p["lst_id"] not in present]

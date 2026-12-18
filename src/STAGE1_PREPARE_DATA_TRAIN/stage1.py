@@ -13,8 +13,10 @@ if STEPS_DIR not in sys.path:
 CONFIG_PATH = os.path.join(HERE, "stage1_config.json")
 ROOT = Path(HERE).parents[1]
 DEFAULTS = dict(model="gemma-4-e4b", max_seq=3072, en=None, vi=None, reports="output/stage1",
-                xlsx=None, seed_dir=None, out_dir=None, val="2:78-", scope="chapter", styles="both", tokenizer=None,
-                chapters=None, replay_db=None, max_pron_lines=None, allow_unlabeled_val=False)
+                xlsx=None, seed_dir=None, seed_sha256=None, out_dir=None, val="2:78-", scope="chapter", styles="both", tokenizer=None,
+                chapters=None, replay_db=None, max_pron_lines=None, recent_paragraphs=0,
+                confirmed_aliases=False, reorder_only_when_truncated=False, allow_unlabeled_val=False,
+                example_selection="recent")
 
 
 # ---------------------------------------------------------------- cấu hình + kết nối
@@ -138,11 +140,11 @@ def preflight(w, scope):
 
 
 def main():
-    import workflow
+    from pipeline import workflow
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="cmd", required=True)
-    for cmd in ("check", "align", "qa", "ingest", "run", "replay", "export", "resume", "prepare", "all", "suggest"):
+    for cmd in ("check", "align", "qa", "ingest", "run", "replay", "export", "resume", "prepare", "all", "suggest", "audit-seed"):
         p = commands.add_parser(cmd)
         p.add_argument("--config", help="JSON bổ sung, đường dẫn bên trong tính từ gốc dự án")
         p.add_argument("--reports")
@@ -155,6 +157,11 @@ def main():
             p.add_argument("--review")
             continue
         p.add_argument("--seed")
+        if cmd in ("audit-seed", "replay", "prepare", "all"):
+            p.add_argument("--seed-sha256")
+        if cmd == "audit-seed":
+            p.add_argument("--xlsx", action="append")
+            continue
         if cmd == "suggest":
             p.add_argument("--kind", choices=("names", "rules"), default="names")
             p.add_argument("--gemini", action="store_true", help="Gửi trích đoạn cho Gemini để gợi ý")
@@ -175,6 +182,11 @@ def main():
             p.add_argument("--model")
             p.add_argument("--tokenizer")
             p.add_argument("--max-seq", type=int)
+            p.add_argument("--example-selection", choices=("recent", "diverse"))
+            p.add_argument("--max-pron-lines", type=int)
+            p.add_argument("--recent-paragraphs", type=int)
+            p.add_argument("--reorder-only-when-truncated", action=argparse.BooleanOptionalAction, default=None)
+            p.add_argument("--confirmed-aliases", action=argparse.BooleanOptionalAction, default=None)
             p.add_argument("--include-reviewed", action="store_true")
             p.add_argument("--review-limit", type=int)
             p.add_argument("--allow-unlabeled-val", action="store_true", default=None)

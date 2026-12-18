@@ -11,7 +11,7 @@ USE ContextTranslate;
 GO
 
 -- ============================================================================
--- ContextTranslate - SCHEMA ĐẦY ĐỦ v3 (tạo mới từ đầu). 21 bảng gồm SchemaInfo và Stage 4, 3 view, 1 trigger.
+-- ContextTranslate - SCHEMA ĐẦY ĐỦ v3 (tạo mới từ đầu). 20 bảng gồm SchemaInfo và Stage 4, 3 view, 1 trigger.
 --
 -- * Chạy trong DATABASE ĐÃ CHỌN. Yêu cầu SQL Server 2016 SP1+.
 -- * IDEMPOTENT: bảng/chỉ mục đã tồn tại thì bỏ qua (KHÔNG sửa bảng cũ).
@@ -318,32 +318,7 @@ CREATE TABLE dbo.GlossaryTerms (
 GO
 
 ------------------------------------------------------------------------------
--- 11. ChapterScenes  (bối cảnh, thời gian, cảm xúc chủ đạo của từng cảnh)
-------------------------------------------------------------------------------
-IF OBJECT_ID('dbo.ChapterScenes','U') IS NULL
-CREATE TABLE dbo.ChapterScenes (
-    SceneId      INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ChapterScenes PRIMARY KEY,
-    BookId       INT NOT NULL,
-    ChapterId    INT NOT NULL,
-    SceneIndex   INT NOT NULL,
-    StartPara    INT NOT NULL,                              -- bao gồm
-    EndPara      INT NULL,                                  -- không bao gồm; NULL = hết chương
-    Location     NVARCHAR(200)  NULL,
-    TimeOfDay    NVARCHAR(100)  NULL,
-    Mood         NVARCHAR(200)  NULL,
-    SummaryVI    NVARCHAR(1000) NULL,
-    ReviewStatus VARCHAR(20) NOT NULL CONSTRAINT DF_CS_Review DEFAULT 'suggested',
-    CreatedAt    DATETIME2(0) NOT NULL CONSTRAINT DF_CS_CreatedAt DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT CK_CS_Review CHECK (ReviewStatus IN ('suggested','confirmed','rejected','unknown')),
-    CONSTRAINT CK_CS_Range  CHECK (EndPara IS NULL OR EndPara > StartPara),
-    CONSTRAINT FK_CS_Book    FOREIGN KEY (BookId) REFERENCES dbo.Books(BookId),
-    CONSTRAINT FK_CS_Chapter FOREIGN KEY (ChapterId, BookId) REFERENCES dbo.Chapters(ChapterId, BookId),
-    CONSTRAINT UQ_ChapterScenes UNIQUE (ChapterId, SceneIndex)
-);
-GO
-
-------------------------------------------------------------------------------
--- 12. ChapterParagraphs  (KẾT QUẢ STAGE 1.5: nhãn từng đoạn + bản dịch; nguồn dựng chunk/context/train)
+-- 11. ChapterParagraphs  (KẾT QUẢ STAGE 1.5: nhãn từng đoạn + bản dịch; nguồn dựng chunk/context/train)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.ChapterParagraphs','U') IS NULL
 CREATE TABLE dbo.ChapterParagraphs (
@@ -377,7 +352,7 @@ CREATE TABLE dbo.ChapterParagraphs (
 GO
 
 ------------------------------------------------------------------------------
--- 13. ModelVersions  (adapter LoRA trên Drive; phải khớp TemplateVersion với prompt_template.py)
+-- 12. ModelVersions  (adapter LoRA trên Drive; phải khớp TemplateVersion với prompt_template.py)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.ModelVersions','U') IS NULL
 CREATE TABLE dbo.ModelVersions (
@@ -395,7 +370,7 @@ CREATE TABLE dbo.ModelVersions (
 GO
 
 ------------------------------------------------------------------------------
--- 14. TranslationJobs  (mỗi lần export -> dịch -> import)
+-- 13. TranslationJobs  (mỗi lần export -> dịch -> import)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.TranslationJobs','U') IS NULL
 CREATE TABLE dbo.TranslationJobs (
@@ -419,7 +394,7 @@ CREATE TABLE dbo.TranslationJobs (
 GO
 
 ------------------------------------------------------------------------------
--- 15. TranslationContextSnapshots  (đúng JSON đã render thành prompt: truy vết + train = inference)
+-- 14. TranslationContextSnapshots  (đúng JSON đã render thành prompt: truy vết + train = inference)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.TranslationContextSnapshots','U') IS NULL
 CREATE TABLE dbo.TranslationContextSnapshots (
@@ -438,7 +413,7 @@ CREATE TABLE dbo.TranslationContextSnapshots (
 GO
 
 ------------------------------------------------------------------------------
--- 16. TranslationChunks  (chỉ insert khi ĐÃ DỊCH XONG: TargetVI NOT NULL)
+-- 15. TranslationChunks  (chỉ insert khi ĐÃ DỊCH XONG: TargetVI NOT NULL)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.TranslationChunks','U') IS NULL
 CREATE TABLE dbo.TranslationChunks (
@@ -467,7 +442,7 @@ CREATE TABLE dbo.TranslationChunks (
 GO
 
 ------------------------------------------------------------------------------
--- 17. TranslationCorrections  (lịch sử sửa; sửa được ở mức CHUNK hoặc mức ĐOẠN)
+-- 16. TranslationCorrections  (lịch sử sửa; sửa được ở mức CHUNK hoặc mức ĐOẠN)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.TranslationCorrections','U') IS NULL
 CREATE TABLE dbo.TranslationCorrections (
@@ -487,7 +462,7 @@ CREATE TABLE dbo.TranslationCorrections (
 GO
 
 ------------------------------------------------------------------------------
--- 18. TranslationExamples  (few-shot / train đã duyệt)
+-- 17. TranslationExamples  (few-shot / train đã duyệt)
 ------------------------------------------------------------------------------
 IF OBJECT_ID('dbo.TranslationExamples','U') IS NULL
 CREATE TABLE dbo.TranslationExamples (
@@ -520,7 +495,7 @@ CREATE TABLE dbo.TranslationExamples (
 GO
 
 ------------------------------------------------------------------------------
--- 19. View tiện kiểm tra
+-- 18. View tiện kiểm tra
 ------------------------------------------------------------------------------
 CREATE OR ALTER VIEW dbo.vw_ChapterParagraphs AS
 SELECT p.BookId, p.ChapterNumber, p.ParaIndex, p.Mode,
@@ -559,7 +534,7 @@ HAVING MAX(p.ParaIndex) <> COUNT(*);
 GO
 
 ------------------------------------------------------------------------------
--- 20. Dữ liệu khởi tạo
+-- 19. Dữ liệu khởi tạo
 ------------------------------------------------------------------------------
 IF NOT EXISTS (SELECT 1 FROM dbo.Books WHERE BookKey = N'blue-archive')
     INSERT INTO dbo.Books (BookKey, Title, StyleGuide, UpdatedAt)

@@ -47,8 +47,9 @@ from steps.step1_read_excel import MODES, STATES, read_rows
 from steps.step4_seed_lookup import read_csv
 from steps.step5_pronoun_rules import pos
 from steps.step6c_qa_pronouns import QA, resolve_csv_rule
+import dialogue_qa
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 MAX_SCENE_PARAS = 80
 UNKNOWN_LABEL = "không rõ"
 LLM_COLS = ["llm_mode", "llm_speaker", "llm_listener", "llm_state", "llm_conf", "llm_reason", "qa_flag", "confirmed_llm"]
@@ -203,17 +204,34 @@ def format_chars_block(chars):
     return "\n".join(lines)
 
 
-def build_pass_prompt(ch_num, ch_rows, target_rows, chars, rules, focus_states, few_shots, with_vi=False):
+def source_hints(ch_rows, chars):
+    names = [c["name"] for c in chars if (c.get("kind") or "person") == "person"]
+    hints = {}
+    for segment in dialogue_qa.passages(ch_rows):
+        guesses = dialogue_qa.infer_turns([r.get("source_en") for r in segment], names)
+        hints.update((int(r["para"]), h) for r, h in zip(segment, guesses))
+    return hints
+
+
+def build_pass_prompt(ch_num, ch_rows, target_rows, chars, rules, focus_states, few_shots, with_vi=False, hints=None):
     allowed_names = [c["name"] for c in chars] + [UNKNOWN_LABEL]
     ctx_lines = []
+    if hints is None:
+        hints = source_hints(ch_rows, chars)
     for r in ch_rows:
         pa = int(r["para"])
+        hint = hints.get(pa, {})
         en = str(r.get("source_en") or "").strip()
         if with_vi:
             vi = str(r.get("target_vi") or "").strip()
             ctx_lines.append(f"[{pa}] EN: {en} || VI: {vi}")
         else:
             ctx_lines.append(f"[{pa}] {en}")
+        if hint.get("ambiguous"):
+            ctx_lines.append("  Gợi ý EN mâu thuẫn, cần đọc lại người nói và người nghe.")
+        elif hint:
+            ctx_lines.append(f"  Gợi ý EN · {hint['speaker'] or '?'} → {hint['listener'] or '?'}"
+                             f" · {', '.join(hint['evidence'])}")
 
     target_ids = [int(r["para"]) for r in target_rows]
     fs_block = ""
@@ -239,6 +257,7 @@ def build_pass_prompt(ch_num, ch_rows, target_rows, chars, rules, focus_states, 
 
     return f"""Bạn đang gán nhãn ngữ cảnh hội thoại Chương {ch_num}.
 Hãy đọc TOÀN BỘ ngữ cảnh Chương {ch_num} dưới đây, rồi trả về nhãn JSON cho ĐÚNG danh sách các đoạn mục tiêu: {target_ids}.
+Dòng "Gợi ý EN" là dấu hiệu cần đối chiếu. Dấu ? biểu thị vai chưa rõ. Không mặc định hai người thay phiên nhau.
 
 [DANH SÁCH NHÂN VẬT HỢP LỆ]
 {format_chars_block(chars)}
@@ -346,6 +365,8 @@ def _detect_vocative(sen, valid_names, alias_map):
     s = sen.strip().strip('"“”\'‘’').strip()
     if not s:
         return None
+    if re.search(r"(?:\bI|\bme|\bno),\s*[^,]+[.!?]*$", s, re.I):
+        return None
     # Bỏ qua dạng sở hữu ('s) hoặc đi sau giới từ/động từ ngôi 3
     for cand_low, canon in sorted((alias_map or {}).items(), key=lambda x: len(x[0]), reverse=True):
         if canon in ("Narrator", "Group", "People") or len(cand_low) < 3:
@@ -358,7 +379,7 @@ def _detect_vocative(sen, valid_names, alias_map):
     return None
 
 
-def evaluate_dual_pass(r, p1, p2, rules, valid_names, focus_states, alias_map=None):
+def evaluate_dual_pass(r, p1, p2, rules, valid_names, focus_states, alias_map=None, hint=None):
     """Gộp kết quả 2 lượt và phân loại màu ('green' / 'orange') theo hệ quả đại từ."""
     ch, pa = int(r["chapter"]), int(r["para"])
     sen = str(r.get("source_en") or "").strip()
@@ -415,12 +436,21 @@ def evaluate_dual_pass(r, p1, p2, rules, valid_names, focus_states, alias_map=No
 
     # Kiểm tra vocative (gọi tên trực tiếp trong câu thoại) để nâng chất lượng listener
     if mode == "speech" and sen:
-        voc = _detect_vocative(sen, valid_names, alias_map)
+        hint = hint or {}
+        if hint.get("ambiguous"):
+            reasons.append("EN có nhiều vai khả dĩ")
+        if hint.get("speaker") and hint["speaker"] != spk:
+            reasons.append(f"EN gợi ý người nói {hint['speaker']}, dự đoán {spk}")
+        voc = hint.get("listener")
+        if not voc and not hint.get("ambiguous"):
+            voc = _detect_vocative(sen, valid_names, alias_map)
         if voc and voc != spk:
             if not lst:
                 lst = voc
             elif voc not in [x.strip() for x in lst.split(",")]:
                 reasons.append(f"gọi trực tiếp '{voc}' nhưng listener='{lst}'")
+        elif voc and voc == spk:
+            reasons.append("Tên người nghe trùng người nói")
 
     # Kiểm tra ngược vai Sensei ngay cả khi cặp nhân vật mới chưa có rule trong pronoun_rules.csv
     if mode == "speech" and spk == "Sensei" and tvi and _SENSEI_WRONG_SELF_RX.search(tvi):
@@ -872,8 +902,9 @@ def main():
 
     for ch, ch_rows, batch, need in plan:
         tag = f"ch{ch}_p{batch[0]['para']}-{batch[-1]['para']}"
-        p1_prompt = build_pass_prompt(ch, ch_rows, need, chars, rules, focus_states, few_shots, with_vi=False)
-        p2_prompt = build_pass_prompt(ch, ch_rows, need, chars, rules, focus_states, few_shots, with_vi=True)
+        hints = source_hints(ch_rows, chars)
+        p1_prompt = build_pass_prompt(ch, ch_rows, need, chars, rules, focus_states, few_shots, with_vi=False, hints=hints)
+        p2_prompt = build_pass_prompt(ch, ch_rows, need, chars, rules, focus_states, few_shots, with_vi=True, hints=hints)
 
         res1, c1 = call_cached_gemini(client, types_mod, m1, p1_prompt, cache_dir, tag + "_en", retries=retries, delay=a.delay)
         res2, c2 = call_cached_gemini(client, types_mod, m2, p2_prompt, cache_dir, tag + "_envi", retries=retries, delay=a.delay)
@@ -885,7 +916,7 @@ def main():
         for r in need:
             pa = int(r["para"])
             updates_by_key[(ch, pa)] = evaluate_dual_pass(
-                r, map1.get(pa), map2.get(pa), rules, valid_names, focus_states, alias_map=alias_map
+                r, map1.get(pa), map2.get(pa), rules, valid_names, focus_states, alias_map=alias_map, hint=hints[pa]
             )
 
     n_green = sum(1 for v in updates_by_key.values() if v["color"] == "green")

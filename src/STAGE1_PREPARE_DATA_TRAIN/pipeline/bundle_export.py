@@ -14,7 +14,7 @@ import train_utils
 
 FILES = {"train.jsonl", "val.jsonl", "val_labeled.jsonl", "manifest.json",
          "prompt_template.py", "para_mode.py", "pronoun_qa.py", "train_utils.py"}
-SEED = Path(__file__).resolve().parents[2] / "data" / "transfer_and_annotation" / "seed"
+SEED = stage1.ROOT / "data" / "transfer_and_annotation" / "seed"
 
 
 def _validate(out, stats, val):
@@ -61,7 +61,8 @@ def _publish(cfg, run_dir, out, report, styles, stats):
     versions.mkdir(parents=True, exist_ok=True)
     version = Path(tempfile.mkdtemp(prefix=run_dir.name + "-", dir=versions))
     extra = dict(auto_chapters=stats["auto_chapters"], unlabeled_val=stats["unlabeled_val"],
-                 auto_policy=asdict(E.AUTO) if stats["auto_chapters"] else None)
+                 auto_policy=asdict(E.AUTO) if stats["auto_chapters"] else None,
+                 example_selection=cfg.get("example_selection", "recent"))
     if "review" in stats:
         extra["review"] = stats["review"]
     E.write_files(version, out, report, cfg["val"], styles, cfg["scope"], extra)
@@ -89,6 +90,17 @@ def validate_options(cfg, include_reviewed, review_limit):
         raise ValueError("--include-reviewed cần --styles both hoặc unlabeled.")
     if cfg["styles"] not in ("both", "labeled", "unlabeled") or cfg["scope"] not in ("chapter", "chunk"):
         raise ValueError("Cấu hình styles hoặc scope không hợp lệ.")
+    if cfg.get("example_selection", "recent") not in ("recent", "diverse"):
+        raise ValueError("example_selection phải là recent hoặc diverse.")
+    for field in ("recent_paragraphs", "max_pron_lines"):
+        n = cfg.get(field, 0)
+        if n is None and field == "max_pron_lines":
+            continue
+        if type(n) is not int or n < 0:
+            raise ValueError(f"{field} phải là số nguyên không âm.")
+    for field in ("confirmed_aliases", "reorder_only_when_truncated"):
+        if type(cfg.get(field, False)) is not bool:
+            raise ValueError(f"{field} phải là boolean.")
     if not E.parse_val(cfg["val"]):
         raise ValueError("Hãy chỉ định chương val.")
     if int(cfg.get("max_seq") or 1) < 1:
@@ -110,6 +122,9 @@ def export_bundle(cfg: dict, run_dir: Path, *, apply: bool, include_reviewed: bo
     metrics, warnings = {}, stage1.check_versions()
     saved = E.S10.DEFAULT, E.S10.MAX_PRON_LINES
     try:
+        E.S10.set_default(recent_paragraphs=cfg.get("recent_paragraphs", 0),
+                          confirmed_aliases=cfg.get("confirmed_aliases", False),
+                          reorder_only_when_truncated=cfg.get("reorder_only_when_truncated", False))
         if cfg.get("max_pron_lines") is not None:
             E.S10.set_default(max_lines=int(cfg["max_pron_lines"]))
         if not skip_check:
@@ -121,13 +136,11 @@ def export_bundle(cfg: dict, run_dir: Path, *, apply: bool, include_reviewed: bo
         else:
             warnings.append("Đã bỏ qua kiểm tra chunk và rò nhãn theo --skip-check.")
         out, stats = E.build_all(world, val, styles, cfg["scope"], reviewed=reviews, managed=managed,
-                                 review_limit=review_limit, allow_unlabeled_val=cfg.get("allow_unlabeled_val", False))
+                                 review_limit=review_limit, allow_unlabeled_val=cfg.get("allow_unlabeled_val", False),
+                                 example_selection=cfg.get("example_selection", "recent"))
         _validate(out, stats, val)
-        plan = dict(database=db, server=server, book=book_id,
-                    digest=sha256(json.dumps(out, sort_keys=True, ensure_ascii=False).encode()).hexdigest())
-        if expected and any(plan.get(k) != v for k, v in expected.items() if k != "counts"):
-            raise ValueError("Đích SQL hoặc nội dung bundle đã đổi. Xem trước lại trước khi xuất.")
         metrics["DB"] = db
+        metrics["Cách chọn ví dụ train"] = cfg.get("example_selection", "recent")
         metrics.update({f"Mẫu {k}": len(v) for k, v in out.items()})
         if "review" in stats:
             metrics["Chunk duyệt đã chọn"] = stats["review"]["selected"]["total"]
@@ -137,7 +150,16 @@ def export_bundle(cfg: dict, run_dir: Path, *, apply: bool, include_reviewed: bo
         tok = None
         if cfg.get("tokenizer"):
             from transformers import AutoTokenizer
-            tok = AutoTokenizer.from_pretrained(cfg["tokenizer"])
+            # Transformers 4 expects a dict for Gemma 4 multimodal extra tokens.
+            options = {"extra_special_tokens": {}} if model == "gemma-4-e4b" else {}
+            tok = AutoTokenizer.from_pretrained(cfg["tokenizer"], **options)
+        if tok is not None and cfg.get("max_seq"):
+            metrics["Mẫu train rút gợi ý tùy chọn"] = E.fit_train_budget(
+                out["train"], tok, int(cfg["max_seq"]), model=model, strict=apply)
+        plan = dict(database=db, server=server, book=book_id,
+                    digest=sha256(json.dumps(out, sort_keys=True, ensure_ascii=False).encode()).hexdigest())
+        if expected and any(plan.get(k) != v for k, v in expected.items() if k != "counts"):
+            raise ValueError("Đích SQL hoặc nội dung bundle đã đổi. Xem trước lại trước khi xuất.")
         counts = {}
         report = E.summarize(out, stats, tok, cfg["val"], model=model, token_counts=counts)
         if counts:

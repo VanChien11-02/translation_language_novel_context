@@ -2,15 +2,15 @@
 from pathlib import Path
 import shutil
 
-import import_plan
-import review_excel
-import run_history as history
+from . import import_plan
+from . import review_excel
+from . import run_history as history
 import stage1
-import training_inputs as inputs
+from . import training_inputs as inputs
 
 
 def export(cfg, folder, result, apply, expected):
-    from bundle_export import export_bundle
+    from .bundle_export import export_bundle
 
     if cfg["skip_check"] and apply:
         raise ValueError("--skip-check chỉ dành cho xem trước.")
@@ -28,6 +28,12 @@ def export(cfg, folder, result, apply, expected):
 
 def process(cfg, folder, result, apply, offline, previous):
     cmd = result["command"]
+    if cmd == "audit-seed":
+        if apply or previous:
+            raise ValueError("audit-seed chỉ đọc. Chạy mới để đối chiếu lại.")
+        from .seed_audit import audit
+        audit(cfg, result, offline)
+        return
     if cmd in ("replay", "prepare") and Path(cfg["out_dir"]).resolve().is_relative_to(stage1.ROOT / "data/export"):
         raise ValueError("Chọn --out ngoài data/export khi chạy lại.")
     if cmd == "export":
@@ -36,7 +42,7 @@ def process(cfg, folder, result, apply, offline, previous):
     if cmd in ("check", "align", "qa", "suggest") and apply:
         raise ValueError(f"{cmd} là bước chỉ đọc. Hãy dùng ingest hoặc run để ghi.")
     if cmd in ("run", "replay"):
-        from bundle_export import validate_options
+        from .bundle_export import validate_options
         validate_options(cfg, cfg["include_reviewed"], cfg["review_limit"])
     replay = cmd in ("replay", "prepare")
     if not replay and not cfg["chapters"]:
@@ -44,7 +50,7 @@ def process(cfg, folder, result, apply, offline, previous):
     labels = inputs.labels(cfg, result) if replay else []
     clean = inputs.seed_checks(Path(cfg["seed_dir"]), labels, result)
     if cmd == "suggest":
-        from seed_proposals import show
+        from .seed_proposals import show
         show(cfg, folder, result, previous)
         return
     plan = {}
@@ -103,6 +109,8 @@ def run(args):
         folder, previous = history.open_run(root, args.run)
         cfg, cmd = previous["config"], previous["command"]
         history.guard_paths(cfg, default_seed)
+        if cmd == "audit-seed":
+            raise ValueError("Hãy chạy lại audit-seed để đọc dữ liệu hiện tại.")
         if previous["finished"]:
             raise ValueError("Lần chạy đã ghi xong. Hãy tạo lần chạy mới.")
     else:
@@ -133,6 +141,11 @@ def run(args):
             review_excel._check_lock(Path(review))
             shutil.copyfile(review, submitted)
         result["files"], result["source_hash"] = history.fingerprint(cfg, cmd)
+        if cmd in ("replay", "prepare", "audit-seed"):
+            digest = history.seed_digest(result["files"])
+            result["metrics"]["SHA-256 seed"] = digest
+            if cfg.get("seed_sha256") and cfg["seed_sha256"] != digest:
+                raise ValueError("Seed không khớp SHA-256 đã chốt.")
         if previous and previous["source_hash"] != result["source_hash"]:
             raise ValueError("Nguồn, cấu hình hoặc seed đã thay đổi. Tạo lần chạy mới để kiểm tra lại.")
         if review:

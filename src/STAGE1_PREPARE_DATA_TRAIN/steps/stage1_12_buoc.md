@@ -49,7 +49,6 @@ SQL Server (ContextTranslate) ◄───┤ [2] kiểm tra DB   [3] nạp đo�
         │   CSV tra cứu ─────────► [4] nhân vật + thuật ngữ + style guide
         │                          [5] quy tắc xưng hô
         │                          [6] kiểm tra rule bao phủ (6b: xem văn bản đoạn thiếu)
-        │                          [8] cảnh (ChapterScenes)
         ▼
    cắt chunk [7] ─► dựng ngữ cảnh [9] ─► kiểu không nhãn [10] ─► prev + examples [11]
                                                               │
@@ -101,10 +100,9 @@ Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/ST
 - Tự kiểm tra: không mất/trùng đoạn, không vắt qua cảnh, không vượt giới hạn.
 - **Lệnh:** `python step7_chunking.py [--chapter 2] [--show 2 3] [--offset 2]`
 
-### Bước 8 – Cảnh (`step8_scenes.py`)
-- `scaffold` tạo khung cảnh từ `scene_break` và xuất `scenes_to_fill.csv`; `load` nạp bản đã điền; `show` xem.
-- Hiện 4 cảnh (chương 1: 1; chương 2: 3), **để trống** địa điểm/thời gian/cảm xúc nên khối `<scene>` luôn là `-`.
-- **Lệnh:** `python step8_scenes.py scaffold|load <csv>|show`
+### Bước 8 đã ngừng sử dụng
+
+Chạy thẳng từ 7 sang 9. Dấu `scene_break` trong nhãn vẫn dùng để chia chunk. Template v2 giữ khối `<scene>` trống để dùng lại adapter cũ.
 
 ### Bước 9 – Dựng ngữ cảnh và prompt (`step9_context.py`)
 - Prompt gồm: `<style_guide>`, `<scene>`, `<characters>`, `<pronouns>`, `<glossary>`, `<facts>`, `<source>`. Mỗi khối chỉ chứa thứ liên quan chunk (nhân vật có mặt, thuật ngữ xuất hiện).
@@ -161,7 +159,6 @@ Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/ST
 | `align_clean.py` | **Vẫn dùng** | Là công cụ tạo Excel gán nhãn từ bản gốc EN và bản dịch VI (đầu Stage 1), 12 bước bắt đầu từ Excel đã có |
 | `prompt_template.py` | **Vẫn dùng, không đổi** | Được import bởi bước 9–12 và nằm trong `drive_bundle`. Mọi thay đổi ở đây buộc train lại |
 | `characters.csv`, `glossary.csv`, `pronoun_rules.csv`, `style_guide.txt` | **Vẫn dùng** làm đầu vào bước 4–5 | |
-| `scenes.csv` | Thay bằng `scenes_to_fill.csv` | Bước 8 tự tạo khung từ `scene_break` |
 | `001_patch_v3.sql` | Không cần | Bạn dùng `ContextTranslate_full.sql` (đã gồm toàn bộ schema) |
 | `selftest_sqlite.py`, `README.md` | Lỗi thời với Stage 1 | Dành cho code cũ |
 
@@ -194,7 +191,7 @@ Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/ST
 
 ### Nhược điểm
 - **Nhiều file (13 file, kể cả 6b) với import chéo** (bước 12 phụ thuộc bước 3, 7, 9, 10, 11). Không có một lệnh duy nhất chạy cả Stage 1.
-- **Lặp code:** nạp rule ở bước 6 và bước 9, nạp đoạn ở bước 7 và bước 9, `scene_ranges` ở bước 8.
+- **Lặp code:** nạp rule ở bước 6 và bước 9, nạp đoạn ở bước 7 và bước 9.
 - **Các file nằm trong thư mục `test/` và chưa đóng gói:** chưa có `requirements.txt`, tên `stepN_*` chưa phản ánh vai trò.
 - **Chưa có bộ test tự động** được lưu lại (các phép thử bằng DB giả lập là tạm thời), chỉ có các phép tự kiểm tra bên trong script (`Kiểm tra: OK`, `rò nhãn`, `KIỂM TRA`).
 - **Chỉ SQL Server** (cần ODBC Driver và `pyodbc`).
@@ -230,7 +227,7 @@ Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/ST
 16. **Gõ sai tên nhân vật trong Excel** sẽ tạo thêm nhân vật mới ở bước 3. Chỉ được bắt ở bước 4 (cảnh báo "có trong DB nhưng thiếu trong characters.csv") và bước 5 (tên trong CSV rule không có trong DB), nên cần đọc các cảnh báo này.
 17. **Rule xưng hô khớp người nghe chính xác:** nhóm (`Arona, Plana`) và từng cá nhân cần rule riêng.
 18. **Đổi `prompt_template.py` đòi hỏi train lại** (template nằm trong `drive_bundle` kèm mã băm trong `manifest.json` để Stage 2 kiểm tra).
-19. **Chạy trên Windows/PowerShell** với đường dẫn tuyệt đối; `missing_rules.csv` và `scenes_to_fill.csv` được ghi vào thư mục hiện hành.
+19. **Chạy trên Windows/PowerShell** với đường dẫn tuyệt đối; `missing_rules.csv` được ghi vào thư mục hiện hành.
 
 ---
 
@@ -238,13 +235,13 @@ Mỗi bước là một file `stepN_*.py` đặt trong package `steps/` (`src/ST
 
 | Thay đổi | Chạy lại |
 |---|---|
-| Sửa nhãn hoặc bản dịch trong Excel | 1 → 3 → (nếu đổi `scene_break`: 8 `scaffold`) → 12 |
+| Sửa nhãn hoặc bản dịch trong Excel | 1 → 3 → 12 |
 | Sửa `characters.csv` / `glossary.csv` / `style_guide.txt` | 4 → 12 |
 | Sửa `pronoun_rules.csv` | 5 → 6 (kiểm tra thiếu rule) → 12 |
 | Đổi giới hạn chunk (`MAX_PARAS`, `MAX_CHARS`) | 7 (xem lại) → 12 |
 | Đổi `prompt_template.py` | 12, rồi **train lại** |
 | Đổi phần train/val (`--val`) | 12 |
-| Thêm chương mới để train | `align_clean.py` → gán nhãn → 1 → 3 → (4/5 nếu có nhân vật hoặc rule mới) → 6 → 8 → 12 (chọn lại `--val`) |
+| Thêm chương mới để train | `align_clean.py` → gán nhãn → 1 → 3 → (4/5 nếu có nhân vật hoặc rule mới) → 6 → 12 (chọn lại `--val`) |
 
 ---
 

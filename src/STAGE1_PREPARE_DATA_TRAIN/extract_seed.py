@@ -38,6 +38,7 @@ if _HERE not in sys.path:
 from check_chapter_files import CH_SRC, CH_TGT, LOOKS_SRC, LOOKS_TGT, read_paras, split
 from slice_chapters import parse_chapters
 from steps.step4_seed_lookup import read_csv
+import seed_layout
 
 STOP = {
     "i", "the", "a", "an", "and", "but", "or", "so", "yet", "for", "nor", "if",
@@ -197,7 +198,7 @@ def append_csv(path, fieldnames, new_rows, backup=True):
                 print(f"   ! {os.path.basename(path)} không có cột {missing}: các cột này bị bỏ qua khi ghi")
             cols = header
         if backup:
-            shutil.copyfile(path, path + ".bak")
+            shutil.copyfile(path, seed_layout.backup(path))
         with open(path, "rb") as rf:
             rf.seek(-1, os.SEEK_END)
             need_nl = rf.read(1) != b"\n"
@@ -317,6 +318,12 @@ def main(argv=None, *, proposal_cache=None):
     gloss_path = os.path.join(a.seed_dir, "glossary.csv")
     old_chars = read_csv(chars_path)
     old_gloss = read_csv(gloss_path) if os.path.exists(gloss_path) else []
+    side = seed_layout.auxiliary(a.seed_dir)
+    if side and proposal_cache is None:
+        for items, file in ((old_chars, "characters.csv"), (old_gloss, "glossary.csv")):
+            pending = side / "review" / file
+            if pending.is_file():
+                items.extend(read_csv(pending))
 
     seen_chars = {r["name"].strip().lower() for r in old_chars}
     for r in old_chars:                                    # họ tên đầy đủ / biệt danh trong aliases cũng coi là đã biết
@@ -376,7 +383,7 @@ def main(argv=None, *, proposal_cache=None):
         return
 
     client_holder = {"client": None}
-    cache_dir = str(proposal_cache) if proposal_cache is not None else os.path.join(a.seed_dir, "llm_cache")
+    cache_dir = str(proposal_cache) if proposal_cache is not None else seed_layout.cache(a.seed_dir)
     found_chars, found_gloss, failed = [], [], []
 
     for ch in sorted(en_ch):
@@ -468,17 +475,19 @@ def main(argv=None, *, proposal_cache=None):
         return
 
     if ok_chars:
+        chars_path = seed_layout.proposal(a.seed_dir, "characters.csv")
         append_csv(chars_path, CHAR_COLS, ok_chars)
-        print(f"Đã nối {len(ok_chars)} dòng vào {chars_path} (bản sao lưu: {chars_path}.bak)")
+        print(f"Đã nối {len(ok_chars)} dòng vào {chars_path}")
     if review_chars:
-        p = os.path.join(a.seed_dir, "characters_review.csv")
+        p = seed_layout.proposal(a.seed_dir, "characters_review.csv")
         append_csv(p, CHAR_COLS + ["reason"], [dict(c, reason=why) for c, why in review_chars], backup=False)
         print(f"Đã ghi {len(review_chars)} dòng CẦN XEM vào {p}")
     if a.with_glossary and ok_gloss:
+        gloss_path = seed_layout.proposal(a.seed_dir, "glossary.csv")
         append_csv(gloss_path, GLOSS_COLS, ok_gloss)
-        print(f"Đã nối {len(ok_gloss)} dòng vào {gloss_path} (bản sao lưu: {gloss_path}.bak)")
+        print(f"Đã nối {len(ok_gloss)} dòng vào {gloss_path}")
     if a.with_glossary and review_gloss:
-        p = os.path.join(a.seed_dir, "glossary_review.csv")
+        p = seed_layout.proposal(a.seed_dir, "glossary_review.csv")
         append_csv(p, GLOSS_COLS + ["reason"], [dict(g, reason=why) for g, why in review_gloss], backup=False)
         print(f"Đã ghi {len(review_gloss)} dòng CẦN XEM vào {p}")
 
