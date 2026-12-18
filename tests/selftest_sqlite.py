@@ -3,12 +3,14 @@
     python selftest_sqlite.py annotation_sheet_annotated.xlsx
 Kiểm tra: import idempotent, seed, sự kiện đổi xưng hô, export train/val, export pending."""
 import json, os, subprocess, sys, tempfile
+from pathlib import Path
 
-xlsx = sys.argv[1]
+xlsx = str(Path(sys.argv[1]).resolve())
+root = Path(__file__).resolve().parents[1]
 tmp = tempfile.mkdtemp()
 dbf, out = os.path.join(tmp, "t.db"), os.path.join(tmp, "out")
-run = lambda *a: subprocess.run([sys.executable, "ctx.py", "--sqlite", dbf, *a], check=True,
-                                capture_output=True, text=True).stdout
+run = lambda *a: subprocess.run([sys.executable, "-m", "src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli", "--sqlite", dbf, *a],
+                                cwd=root, check=True, capture_output=True, text=True).stdout
 run("init-db")
 print(run("import-annotations", xlsx).strip())
 print(run("import-annotations", xlsx).strip(), " <- chạy lần 2 phải 'không đổi'")

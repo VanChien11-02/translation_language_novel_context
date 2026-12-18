@@ -7,7 +7,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import quality_checks as Q
+if __package__:
+    from . import quality_checks as Q
+else:
+    import quality_checks as Q
 
 
 def load(runs):

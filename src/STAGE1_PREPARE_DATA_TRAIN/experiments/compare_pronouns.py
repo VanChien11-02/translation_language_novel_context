@@ -129,9 +129,10 @@ def main():
                     candidate_sha256=sha256(args.candidate.read_bytes()).hexdigest(),
                     adapter_sha256=sha256((args.adapter / "adapter_model.safetensors").read_bytes()).hexdigest())
     data["settings.json"] = encode(settings)
-    base = stage1.ROOT / "src/FINE_TUNE_MODEL/set_up_kaggle"
+    shared = stage1.ROOT / "src/shared"
+    model_adapter = stage1.ROOT / "src/STAGE2_FINE_TUNE_MODEL/training/model_adapter.py"
     for name in ("train_utils", "model_adapter", "prompt_template", "pronoun_qa", "para_mode"):
-        file = Path(E.PT.__file__) if name == "prompt_template" else base / f"{name}.py"
+        file = Path(E.PT.__file__) if name == "prompt_template" else (model_adapter if name == "model_adapter" else shared / f"{name}.py")
         data[f"{name}.py"] = file.read_bytes()
     digest = sha256(encode({k: sha256(v).hexdigest() for k, v in data.items()})).hexdigest()
     args.output.parent.mkdir(parents=True, exist_ok=True)

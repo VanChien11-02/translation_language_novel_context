@@ -1,13 +1,13 @@
 """Đẩy / kéo checkpoint và adapter lên repo Hugging Face riêng tư (để tiếp tục train ở nền tảng khác khi phiên bị ngắt).
 
 `api` là huggingface_hub.HfApi (hoặc đối tượng giả khi test); `snapshot_download` là hàm cùng tên của huggingface_hub.
-Cấu trúc trên repo:  <subdir>/checkpoint-<step>/...  (checkpoint đầy đủ gồm optimizer để tiếp tục train)
-                     <subdir>/resume_meta.json       (dấu vân tay cấu hình + dữ liệu)
+Cấu trúc trên repo:  <subdir>/checkpoint-<step>/...  (optimizer, trạng thái trainer và resume_meta.json)
                      <subdir>/adapter/...            (adapter cuối cùng)
-Chỉ giữ `keep_last` checkpoint mới nhất trên repo để khỏi tốn dung lượng.
+Giữ `keep_last` checkpoint mới nhất trong cây file hiện tại của repo.
 """
 import os
 import re
+import shutil
 
 META_NAME = "resume_meta.json"
 
@@ -19,17 +19,30 @@ class HubSync:
 
     def ensure_repo(self):
         self.api.create_repo(self.repo_id, private=self.private, exist_ok=True)
+        if self.private and not self.api.repo_info(self.repo_id).private:
+            raise ValueError("Checkpoint yêu cầu repo Hugging Face riêng tư.")
+
+    def _checkpoint_metadata(self):
+        files = set(self.api.list_repo_files(self.repo_id))
+        pattern = re.compile(rf"^{re.escape(self.subdir)}/checkpoint-(\d+)/trainer_state\.json$")
+        legacy_meta = f"{self.subdir}/{META_NAME}"
+        metadata = {}
+        for path in files:
+            match = pattern.fullmatch(path)
+            if match:
+                local_meta = f"{path.rsplit('/', 1)[0]}/{META_NAME}"
+                if local_meta in files or legacy_meta in files:
+                    metadata[int(match[1])] = local_meta if local_meta in files else legacy_meta
+        return metadata
 
     def remote_steps(self):
-        pat = re.compile(rf"^{re.escape(self.subdir)}/checkpoint-(\d+)/")
-        return sorted({int(m.group(1)) for f in self.api.list_repo_files(self.repo_id) if (m := pat.match(f))})
+        return sorted(self._checkpoint_metadata())
 
     def push_checkpoint(self, local_ckpt_dir, step, meta_dir=None):
+        if meta_dir:
+            shutil.copyfile(os.path.join(meta_dir, META_NAME), os.path.join(local_ckpt_dir, META_NAME))
         self.api.upload_folder(repo_id=self.repo_id, folder_path=local_ckpt_dir,
                                path_in_repo=f"{self.subdir}/checkpoint-{step}", commit_message=f"{self.subdir} checkpoint-{step}")
-        if meta_dir and os.path.isfile(os.path.join(meta_dir, META_NAME)):
-            self.api.upload_file(path_or_fileobj=os.path.join(meta_dir, META_NAME), path_in_repo=f"{self.subdir}/{META_NAME}",
-                                 repo_id=self.repo_id, commit_message=f"{self.subdir} resume meta")
         steps = self.remote_steps()
         for old in steps[:-self.keep_last] if self.keep_last else []:
             self.api.delete_folder(path_in_repo=f"{self.subdir}/checkpoint-{old}", repo_id=self.repo_id,
@@ -37,13 +50,14 @@ class HubSync:
 
     def pull_latest(self, dest):
         """Tải checkpoint mới nhất + meta. Trả về (đường dẫn checkpoint, đường dẫn meta) hoặc None nếu chưa có."""
-        steps = self.remote_steps()
-        if not steps:
+        metadata = self._checkpoint_metadata()
+        if not metadata:
             return None
-        s = steps[-1]
-        self.snapshot_download(repo_id=self.repo_id, allow_patterns=[f"{self.subdir}/checkpoint-{s}/*", f"{self.subdir}/{META_NAME}"],
+        step = max(metadata)
+        checkpoint = f"{self.subdir}/checkpoint-{step}"
+        self.snapshot_download(repo_id=self.repo_id, allow_patterns=[f"{checkpoint}/*", metadata[step]],
                                local_dir=dest)
-        return os.path.join(dest, self.subdir, f"checkpoint-{s}"), os.path.join(dest, self.subdir, META_NAME)
+        return os.path.join(dest, checkpoint), os.path.join(dest, metadata[step])
 
     def push_file(self, path, name=None):
         if os.path.isfile(path):
@@ -62,6 +76,8 @@ def make_push_callback(sync, base):
     """Callback cho Trainer: mỗi lần lưu checkpoint thì đẩy lên Hub. Lỗi mạng chỉ cảnh báo, không làm hỏng lần train."""
     class PushOnSave(base):
         def on_save(self, args, state, control, **kwargs):
+            if not getattr(state, "is_world_process_zero", True):
+                return control
             path = os.path.join(args.output_dir, f"checkpoint-{state.global_step}")
             try:
                 if os.path.isdir(path):

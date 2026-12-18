@@ -262,5 +262,5 @@ Chạy thẳng từ 7 sang 9. Dấu `scene_break` trong nhãn vẫn dùng để 
 ## 10. Bước tiếp theo
 
 1. Stage 1 cho Chương 1–10 đã hoàn tất; giữ `drive_bundle` mới nhất từ `stage1.py export`.
-2. Chuyển sang [Stage 2](../../FINE_TUNE_MODEL/README.md) với gói drive_bundle, kiểm tra tập val và lưu LoRA adapter.
+2. Chuyển sang [Stage 2](../../STAGE2_FINE_TUNE_MODEL/README.md) với gói drive_bundle, kiểm tra tập val và lưu LoRA adapter.
 3. Sau đó viết **Stage 3 / 3.5** bằng cách **tái dùng các hàm của bước 9–11** (`from steps.step10_unlabeled import ...`, `from steps.step11_prev_examples import ...`), đảm bảo parity với lúc train.

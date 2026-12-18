@@ -10,7 +10,7 @@ OFFLINE = {
     "core": "tests",
     "shared": "src/shared",
     "stage1": "tests/stage1",
-    "stage2": "src/FINE_TUNE_MODEL/set_up_kaggle",
+    "stage2": "tests/stage2",
     "stage3": "src/STAGE3_TRANSLATE/tests_s3",
     "stage4": "src/REVIEW_TRANSLATION",
 }
@@ -49,6 +49,8 @@ def main():
         if name == "stage1":
             stage = ROOT / "src/STAGE1_PREPARE_DATA_TRAIN"
             paths.extend([stage, stage / "steps"])
+        if name == "stage2":
+            paths.append(ROOT / "src/shared")
         env["PYTHONPATH"] = os.pathsep.join(map(str, paths))
         print(f"\n== {name} ({args.suite}) ==", flush=True)
         command = [sys.executable, "-m", "unittest", "discover", "-b", "-s", directory, "-p", pattern]

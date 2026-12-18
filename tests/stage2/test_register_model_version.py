@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-import register_model_version as M
+from src.STAGE2_FINE_TUNE_MODEL.integration import register_model_version as M
 
 RESULTS = dict(model="qwen3-4b", hf_name="unsloth/Qwen3-4B-bnb-4bit", family="qwen3", template_version="v2", n_train=900,
                optimizer_steps=113, train_loss=0.61, train_seconds=4000, tokens={"max": 2621}, bundle_sha256={"train.jsonl": "ab"},

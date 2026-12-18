@@ -18,7 +18,10 @@ import statistics as st
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import quality_checks as Q
+if __package__:
+    from . import quality_checks as Q
+else:
+    import quality_checks as Q
 
 METRICS = [  # (khóa, nhãn, True nếu thấp hơn là tốt hơn)
     ("pron", "vi phạm xưng hô ròng / chunk (trừ đoạn gold cũng bị báo)", True),

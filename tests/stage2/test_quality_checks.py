@@ -1,6 +1,6 @@
 import unittest
 
-import quality_checks as Q
+from src.STAGE2_FINE_TUNE_MODEL.evaluation import quality_checks as Q
 
 GOLD = "[P1] Sensei gọi chín học sinh ở Kivotos.\n[P2] “Em nói đúng, Kayoko.” Băng Mũ Bảo Hiểm đến."
 

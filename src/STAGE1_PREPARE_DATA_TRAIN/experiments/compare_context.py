@@ -224,9 +224,10 @@ def main():
                        adapter_sha256=sha256((args.adapter / "adapter_model.safetensors").read_bytes()).hexdigest(),
                        tokenizer_sha256=sha256((args.tokenizer / "tokenizer.json").read_bytes()).hexdigest()))):
         (folder / f"{name}.json").write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf8")
-    base = stage1.ROOT / "src/FINE_TUNE_MODEL/set_up_kaggle"
+    shared = stage1.ROOT / "src/shared"
+    model_adapter = stage1.ROOT / "src/STAGE2_FINE_TUNE_MODEL/training/model_adapter.py"
     for name in ("train_utils", "model_adapter", "prompt_template", "pronoun_qa", "para_mode"):
-        file = Path(E.PT.__file__) if name == "prompt_template" else base / f"{name}.py"
+        file = Path(E.PT.__file__) if name == "prompt_template" else (model_adapter if name == "model_adapter" else shared / f"{name}.py")
         shutil.copyfile(file, folder / f"{name}.py")
     shutil.copyfile(Path(__file__).with_name("evaluate_context.py"), folder / "evaluate_context.py")
     shutil.make_archive(str(folder), "zip", folder)

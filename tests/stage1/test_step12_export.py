@@ -572,9 +572,7 @@ class ReviewedExport(unittest.TestCase):
         self.assertEqual([[p["para"] for p in chunk] for _, chunk, _, _ in chosen], [[1, 2], [3]])
 
     def test_reviewed_replay_and_val_hashes(self):
-        from pathlib import Path
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src" / "FINE_TUNE_MODEL" / "set_up_kaggle"))
-        from data_select import select_train
+        from src.STAGE2_FINE_TUNE_MODEL.training.data_select import select_train
         w = make_world()
         w["paras"] = {ch: auto_paras(ch, 1) for ch in range(10, 16)}
         w["paras"][1] = hand_paras(1, 2)

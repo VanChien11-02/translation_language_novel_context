@@ -326,4 +326,4 @@ Nếu đang ở thư mục Stage 1, trở về gốc bằng `Set-Location $Repo`
 python src/STAGE1_PREPARE_DATA_TRAIN/steps/step13_ingest.py --en data/source_en/chapter_1_100_en.txt --vi data/target_vi/chuong_1_100_vi.txt --chapters 11-30 --no-db
 ```
 
-Bỏ `--no-db` để kiểm tra với SQL trong giao dịch thử. Chỉ thêm `--apply` khi bảng căn đoạn đúng. Xem `docs/STAGE1_UNLABELED_BATCH_RUNBOOK.md` nếu có tài liệu local. Tiếp tục bước xuất dữ liệu ở trên rồi chuyển sang [Stage 2](../FINE_TUNE_MODEL/README.md).
+Bỏ `--no-db` để kiểm tra với SQL trong giao dịch thử. Chỉ thêm `--apply` khi bảng căn đoạn đúng. Xem `docs/STAGE1_UNLABELED_BATCH_RUNBOOK.md` nếu có tài liệu local. Tiếp tục bước xuất dữ liệu ở trên rồi chuyển sang [Stage 2](../STAGE2_FINE_TUNE_MODEL/README.md).

@@ -6,7 +6,7 @@ import unittest
 
 BUNDLE = os.environ.get("BUNDLE")
 sys.path.insert(0, BUNDLE or ".")
-import rescore_runs as RR                       # noqa: E402
+from src.STAGE2_FINE_TUNE_MODEL.evaluation import rescore_runs as RR                       # noqa: E402
 
 
 @unittest.skipUnless(BUNDLE, "đặt BUNDLE=<drive_bundle v2>")

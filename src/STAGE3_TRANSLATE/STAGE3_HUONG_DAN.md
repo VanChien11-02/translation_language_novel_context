@@ -54,11 +54,11 @@ Quy tắc dễ nhớ: **pending là ảnh chụp ngữ cảnh tại lúc xuất.
 | `s3_common.py`, `s3_db.py`, `s3_checks.py`, `s3_engine.py`, `s3_model.py`, `s3_run.py`, `s3_validate.py` | thư viện dùng chung, **không chạy trực tiếp** (`s3_run`: định danh lần chạy; `s3_validate`: kiểm kết quả dùng chung cho resume / import / merge) | | |
 | `tests_s3/` (`test_s3_*.py`, `_paths.py`) | test; mọi file test phải `import _paths` ở đầu để thấy các `s3_*.py` ở thư mục cha | local | không |
 
-Stage 3 dùng `src/shared/` cho prompt, QA và xây dựng dữ liệu. `model_adapter.py` và `quality_checks.py` nằm ở `src/FINE_TUNE_MODEL/set_up_kaggle/`. Nhập cặp EN–VI bằng `step13_ingest.py` ở Stage 1.
+Stage 3 dùng `src/shared/` cho prompt, QA và xây dựng dữ liệu. `model_adapter.py` và `quality_checks.py` nằm trong `src/STAGE2_FINE_TUNE_MODEL/training/` và `src/STAGE2_FINE_TUNE_MODEL/evaluation/`. Nhập cặp EN–VI bằng `step13_ingest.py` ở Stage 1.
 
 **Hướng dẫn cũ**
 - Các ví dụ dùng `src/TRANSLATION_CHAPTER/` thuộc bố cục cũ.
-- `src/FINE_TUNE_MODEL/ctx.py` (2047 dòng, các lệnh `ingest`, `export-pending`, `import-translated`, `merge` cũ): đã được thay bằng `s3_ingest`, `s3_export_pending`, `s3_import`, `s3_merge`.
+- Các lệnh lịch sử trong `src/STAGE2_FINE_TUNE_MODEL/legacy_ctx/`: đã được thay bằng `s3_ingest`, `s3_export_pending`, `s3_import`, `s3_merge`.
 
 > **Không sửa `prompt_template.py` và `para_mode.py`** sau khi train. Stage 3 so băm hai file này với `manifest.json` của bundle train; lệch là từ chối chạy (`CompatError`), vì dịch với prompt khác lúc train sẽ tệ mà không báo lỗi.
 
@@ -77,7 +77,7 @@ python run_tests.py stage3
 
 `$BUN\manifest.json` phải là manifest của **bundle đã dùng để train adapter** bạn sắp dùng.
 
-Giữ đúng bản `model_adapter.py` và `quality_checks.py` của [Stage 2](../FINE_TUNE_MODEL/set_up_kaggle/) khi chuyển lên GPU.
+Giữ đúng bản `model_adapter.py` và `quality_checks.py` của [Stage 2](../STAGE2_FINE_TUNE_MODEL/README.md) khi chuyển lên GPU.
 
 **Colab / Drive.** Sao chép thư mục `STAGE3_TRANSLATE`, các module dùng chung và module Stage 2 theo đường dẫn trong `s3_common.setup_paths`. Giữ riêng thư mục dữ liệu pending, bundle và thư mục kết quả.
 
@@ -189,7 +189,7 @@ Không truyền `--rag-policy` thì kết quả y hệt trước đây. Các kho
 
 Ví dụ Colab dùng adapter Gemma-4-E4B từ Hugging Face. Sau khi chọn GPU, cài môi trường và mount Drive, đặt token có quyền đọc repo trong Secrets với tên `HF_TOKEN`.
 
-Xem [hướng dẫn Stage 2](../FINE_TUNE_MODEL/README.md) nếu cần huấn luyện. Kiểm tra đúng phiên bản adapter trong `subdir` cùng `results.json` và manifest. Đổi `out_dir` nếu chạy thử với cấu hình khác.
+Xem [hướng dẫn Stage 2](../STAGE2_FINE_TUNE_MODEL/README.md) nếu cần huấn luyện. Kiểm tra đúng phiên bản adapter trong `subdir` cùng `results.json` và manifest. Đổi `out_dir` nếu chạy thử với cấu hình khác.
 
 ```python
 from collections import deque

@@ -118,9 +118,11 @@ def main():
     changed = Counter(r["split"] for r in rows if r["variant"] == "A" and r["hints"])
     if changed.keys() != splits.keys():
         raise ValueError(changed)
-    base = stage1.ROOT / "src/FINE_TUNE_MODEL/set_up_kaggle"
+    shared = stage1.ROOT / "src/shared"
+    model_adapter = stage1.ROOT / "src/STAGE2_FINE_TUNE_MODEL/training/model_adapter.py"
     for name in ("train_utils", "model_adapter", "pronoun_qa", "para_mode"):
-        data[f"{name}.py"] = (base / f"{name}.py").read_bytes()
+        file = model_adapter if name == "model_adapter" else shared / f"{name}.py"
+        data[f"{name}.py"] = file.read_bytes()
     data["prompt_template.py"] = Path(E.PT.__file__).read_bytes()
     data["dialogue_qa.py"] = Path(dialogue_qa.__file__).read_bytes()
     settings = dict(model=MODEL, variants=["A", "B"], counts=counts, changed=changed,

@@ -5,7 +5,7 @@ import json
 import os
 import unittest
 
-import model_adapter as MA
+from src.STAGE2_FINE_TUNE_MODEL.training import model_adapter as MA
 import prompt_template as PT
 import train_utils as TU
 

@@ -9,7 +9,7 @@ Dịch tiểu thuyết Anh → Việt theo ngữ cảnh. SQL Server lưu nhân v
 | Mục đích | Điểm bắt đầu | Đầu ra |
 | --- | --- | --- |
 | 1 · Chuẩn bị EN–VI | [Hướng dẫn Stage 1](src/STAGE1_PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md) · Dùng `stage1.py run` cho EN–VI, `replay` cho nhãn cũ. Mặc định xem trước. [Thiết kế](STAGE1_DESIGN.md) | SQL, train/val, `drive_bundle` và manifest |
-| 2 · Huấn luyện và đánh giá | [Hướng dẫn Gemma-4-E4B](src/FINE_TUNE_MODEL/README.md) · Chạy trên GPU với bundle đã xuất | Adapter, `results.json` và kết quả val |
+| 2 · Huấn luyện và đánh giá | [Hướng dẫn Gemma-4-E4B](src/STAGE2_FINE_TUNE_MODEL/README.md) · Chạy trên GPU với bundle đã xuất | Adapter, `results.json` và kết quả val |
 | 3 · Dịch chương | [Hướng dẫn Stage 3](src/STAGE3_TRANSLATE/STAGE3_HUONG_DAN.md) · Chương EN, SQL và adapter | Kết quả JSONL, `run_manifest.json`, bản đọc hoặc bản nháp SQL |
 | 4 · Hiệu đính | [Excel](src/REVIEW_TRANSLATION/STAGE4_EXCEL_QUICKSTART.md) hoặc [TXT](src/REVIEW_TRANSLATION/STAGE4_REVIEW_RETRAIN.md) · Cần đúng run đã nhập SQL | Tiến độ, bản sửa, chương đã chốt |
 

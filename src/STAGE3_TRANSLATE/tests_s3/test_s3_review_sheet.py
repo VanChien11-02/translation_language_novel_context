@@ -6,7 +6,7 @@ import tempfile
 import types
 import unittest
 
-if "quality_checks" not in sys.modules:                        # chỉ khi môi trường test thiếu FINE_TUNE_MODEL/quality_checks.py
+if "quality_checks" not in sys.modules:                        # chỉ khi môi trường test thiếu STAGE2_FINE_TUNE_MODEL/evaluation/quality_checks.py
     try:
         import quality_checks  # noqa: F401
     except ImportError:

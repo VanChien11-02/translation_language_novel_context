@@ -1,6 +1,6 @@
 import unittest
 
-import paired_compare as P
+from src.STAGE2_FINE_TUNE_MODEL.evaluation import paired_compare as P
 
 
 def metrics_map(vals):

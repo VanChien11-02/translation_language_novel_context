@@ -1,17 +1,22 @@
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 
-import hub_sync as H
+from src.STAGE2_FINE_TUNE_MODEL.integration import hub_sync as H
 
 
 class FakeApi:
     def __init__(self):
         self.files = {}
         self.created = []
+        self.private = True
 
     def create_repo(self, repo_id, private=True, exist_ok=True):
         self.created.append((repo_id, private, exist_ok))
+
+    def repo_info(self, repo_id):
+        return SimpleNamespace(private=self.private)
 
     def upload_folder(self, repo_id, folder_path, path_in_repo, commit_message=None):
         for root, _, names in os.walk(folder_path):
@@ -65,11 +70,16 @@ class Sync(unittest.TestCase):
         self.sync.ensure_repo()
         self.assertEqual(self.api.created, [("u/novel", True, True)])
 
+    def test_existing_public_repo_is_refused(self):
+        self.api.private = False
+        with self.assertRaisesRegex(ValueError, "riêng tư"):
+            self.sync.ensure_repo()
+
     def test_only_latest_checkpoint_kept_remotely(self):
         for s in (50, 100, 150):
             self.sync.push_checkpoint(make_ckpt(self.root, s), s, meta_dir=self.root)
         self.assertEqual(self.sync.remote_steps(), [150])
-        self.assertIn("qwen3-4b_ch31_50/resume_meta.json", self.api.files)
+        self.assertIn("qwen3-4b_ch31_50/checkpoint-150/resume_meta.json", self.api.files)
         self.assertIn("qwen3-4b_ch31_50/checkpoint-150/optimizer.pt", self.api.files)
 
     def test_pull_latest_roundtrip(self):
@@ -83,6 +93,24 @@ class Sync(unittest.TestCase):
     def test_pull_when_nothing_remote(self):
         with tempfile.TemporaryDirectory() as dest:
             self.assertIsNone(self.sync.pull_latest(dest))
+
+    def test_partial_checkpoint_is_ignored_and_legacy_checkpoint_is_readable(self):
+        root = self.sync.subdir
+        self.api.files[f"{root}/checkpoint-12/trainer_state.json"] = b"{}"
+        self.api.files[f"{root}/checkpoint-15/adapter_model.safetensors"] = b"partial"
+        self.assertEqual(self.sync.remote_steps(), [])
+        self.api.files[f"{root}/resume_meta.json"] = b'{"legacy":true}'
+        with tempfile.TemporaryDirectory() as dest:
+            ck, meta = self.sync.pull_latest(dest)
+            self.assertTrue(ck.endswith("checkpoint-12"))
+            self.assertTrue(meta.endswith("resume_meta.json"))
+
+    def test_upload_failure_preserves_previous_checkpoint(self):
+        self.sync.push_checkpoint(make_ckpt(self.root, 30), 30, meta_dir=self.root)
+        self.api.upload_folder = lambda **kwargs: (_ for _ in ()).throw(OSError("mất mạng"))
+        with self.assertRaises(OSError):
+            self.sync.push_checkpoint(make_ckpt(self.root, 60), 60, meta_dir=self.root)
+        self.assertEqual(self.sync.remote_steps(), [30])
 
     def test_push_final(self):
         ad = os.path.join(self.root, "adapter")

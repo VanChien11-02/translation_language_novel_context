@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 
-import resume_utils as R
+from src.STAGE2_FINE_TUNE_MODEL.training import resume_utils as R
 
 ARGS = dict(model="qwen3-4b", styles="labeled,unlabeled", train_chapters="31-50", replay_frac=0.25, seed=13, epochs=1.0,
             max_steps=-1, lr=1e-4, rank=16, batch=1, grad_accum=8, max_seq=4096, packing=False, init_adapter="/a")

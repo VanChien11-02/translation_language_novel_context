@@ -1,6 +1,6 @@
 import unittest
 
-import data_select as D
+from src.STAGE2_FINE_TUNE_MODEL.training import data_select as D
 
 
 def recs():

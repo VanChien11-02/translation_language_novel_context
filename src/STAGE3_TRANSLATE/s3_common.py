@@ -18,7 +18,8 @@ def setup_paths(extra=()):
     """Thêm các thư mục code vào sys.path (đứng TRƯỚC các thư mục khác, theo đúng thứ tự ưu tiên bên dưới).
     Trên Colab, nếu mọi file nằm chung một thư mục phẳng thì các thư mục không tồn tại sẽ bị bỏ qua."""
     cands = [os.path.join(SRC_DIR, "shared"),                          # bản chuẩn prompt_template, para_mode, translation_qa...
-             os.path.join(SRC_DIR, "FINE_TUNE_MODEL", "set_up_kaggle"),                 # model_adapter / quality_checks có thể nằm ở đây
+             os.path.join(SRC_DIR, "STAGE2_FINE_TUNE_MODEL", "training"),
+             os.path.join(SRC_DIR, "STAGE2_FINE_TUNE_MODEL", "evaluation"),
              os.path.join(SRC_DIR, "STAGE1_PREPARE_DATA_TRAIN"),
              os.path.join(SRC_DIR, "STAGE1_PREPARE_DATA_TRAIN", "steps"),
              os.path.join(SRC_DIR, "/content/drive/MyDrive/Colab_Notebooks/AI_translation"),

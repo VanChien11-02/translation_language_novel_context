@@ -25,7 +25,7 @@ Dùng lại chính xác `--val` của bundle đang so sánh. Ví dụ chương 1
 
 ```powershell
 python src/STAGE1_PREPARE_DATA_TRAIN/steps/step12_export.py --out output/stage4-export --val "2:78-" --include-reviewed
-python src/FINE_TUNE_MODEL/set_up_kaggle/compare_models.py --model qwen3-4b --rank 16 --data-dir output/stage4-export/drive_bundle --styles labeled,unlabeled --train-chapters 101 --init-adapter runs/previous/adapter --replay-frac 0.25 --seed 13
+python -m src.STAGE2_FINE_TUNE_MODEL.training.trainer --model qwen3-4b --rank 16 --data-dir output/stage4-export/drive_bundle --styles labeled,unlabeled --train-chapters 101 --init-adapter runs/previous/adapter --replay-frac 0.25 --seed 13
 ```
 
 Ngay sau khi mở chương thành công, revision 0 loại chương khỏi nguồn train cũ. Lệnh đầu xuất một mẫu unlabeled cho mỗi chunk đủ điều kiện của chương đã chốt, dùng cấu hình prev/examples/scope và pronoun_config đã lưu lúc mở chương. Nếu thiếu manifest_pending_chN.json hoặc manifest thiếu digest hay cấu hình prompt, vẫn có thể đọc, sửa và chốt chương. Trước khi xuất chunk của chương đó, khôi phục manifest gốc cạnh pending_chunks_chN.jsonl rồi chạy lại stage4.py open với cùng run và workspace. Mọi chương review có mặt trong danh sách val đều bị loại khỏi train. `--review-limit N` giới hạn chunk mới và ưu tiên chunk có bản sửa do người đọc gắn `meaning`. Xem số đủ điều kiện, bị loại, thực xuất trong `export_report.md`.
@@ -109,7 +109,7 @@ Model chính: Gemma 4 E4B, train với `scope=chapter`. Tiếp tục từ adapte
 3. Dữ liệu train của khối là bản đã biên tập (bản người sau khi bạn sửa, hoặc bản máy đã sửa ở chương không có bản người).
 4. Chỉ đặt `IsActive` cho adapter mới khi đạt trên val cố định, theo cổng ở mục 11.
 
-Các lệnh `compare_models.py` ở phần "Xuất dữ liệu TXT" ghi `--model qwen3-4b`. Với Gemma 4 E4B, đổi `--model`, `--init-adapter` và `--rank` cho khớp adapter ch.1–90; tên preset Gemma 4 E4B trong `model_adapter.py` cần kiểm tra lại (chưa xác nhận ở đây).
+Các lệnh `compare_models.py` ở phần "Xuất dữ liệu TXT" ghi `--model qwen3-4b`. Với Gemma 4 E4B, đổi `--model`, `--init-adapter` và `--rank` cho khớp adapter ch.1–90; dùng preset `gemma-4-e4b` trong `src/STAGE2_FINE_TUNE_MODEL/training/model_adapter.py`.
 
 **Đã kiểm chứng:** `s3_review_sheet.py` (4 test), `s3_review_sync.py` (9 test) và `s3_attach_gold.py` (6 test) chạy bằng dữ liệu giả. Chưa chạy với SQL Server thật, `stage4.py save` thật hay GPU. `s3_review_sheet.py` nhập `s3_compare.py`, nên cần cùng môi trường với `s3_compare.py` (có `openpyxl`, `quality_checks.py`).
 
@@ -196,14 +196,14 @@ Stage 4 là **chế độ luyện**: không bắt buộc. Nếu chỉ muốn đ�
 
 ```
 # đọc out/reading/ch101_vi_numbered.txt, ghi lại: 101-57  101-60:63  103-12
-python ctx.py review-export --refs "101-57,101-60:63,103-12" --out out
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli review-export --refs "101-57,101-60:63,103-12" --out out
 #   -> mở out/review/review_....xlsx, sửa, gõ Y ở cột confirmed, lưu
-python ctx.py review-import --file out/review/review_....xlsx
-python ctx.py train-status
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli review-import --file out/review/review_....xlsx
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli train-status
 # khi bạn muốn train lại:
-python ctx.py export-train --out out                 # tập val lấy từ seed/val_chapters.txt
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli export-train --out out                 # tập val lấy từ seed/val_chapters.txt
 #   -> upload out/drive_bundle, chạy notebook 01, tải model_info.json
-python ctx.py import-model --file model_info.json --activate
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli import-model --file model_info.json --activate
 ```
 
 ---
@@ -254,7 +254,7 @@ Viết sai cú pháp thì lệnh báo rõ chỗ sai và dừng.
 ## 6. Bước 2 · `review-export`
 
 ```
-python ctx.py review-export --refs "101-57,101-60:63" [--refs-file refs.txt] [--out out]
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli review-export --refs "101-57,101-60:63" [--refs-file refs.txt] [--out out]
 ```
 
 ### 6.1 Máy chọn gì
@@ -316,7 +316,7 @@ Không đổi các cột `chunk`, `chapter`, `para`, `source_en`, `draft_vi`.
 ## 8. Bước 4 · `review-import`
 
 ```
-python ctx.py review-import --file out/review/review_….xlsx [--out out] [--force]
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli review-import --file out/review/review_….xlsx [--out out] [--force]
 ```
 
 ### 8.1 Kiểm tra trước khi ghi
@@ -377,7 +377,7 @@ Các điểm cần biết:
 ### 10.1 `train-status`
 
 ```
-python ctx.py train-status
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli train-status
 ```
 
 In ra: tập val cố định hiện tại; adapter đang dùng (số mẫu, ngày tạo); số chunk gold ngoài tập val theo nguồn (gán nhãn tay / nhập tự động / review Stage 4); số chunk **đã review mới kể từ adapter đang dùng**; và gợi ý so với ngưỡng (`RETRAIN_MIN_NEW_CHUNKS` trong `config.py`, mặc định 30).

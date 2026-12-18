@@ -346,7 +346,7 @@ def model_template(tok, model):
     src = str(Path(__file__).resolve().parents[2])
     if src not in sys.path:
         sys.path.append(src)
-    from FINE_TUNE_MODEL.set_up_kaggle import model_adapter as adapter
+    from STAGE2_FINE_TUNE_MODEL.training import model_adapter as adapter
     if model not in adapter.PRESETS:
         raise ValueError(f"Model không có trong model_adapter.PRESETS: {model}")
     family = adapter.PRESETS[model]["family"]
@@ -473,15 +473,11 @@ def write_files(out_dir, out, report, val_spec, styles, scope, extra=None):
         shas[name] = _file_sha256(path)
     tpl = os.path.join(bundle, "prompt_template.py")
     shutil.copyfile(PT.__file__, tpl)
-    # file dùng chung: lấy từ src/shared (bản chuẩn); chỉ khi shared chưa có thì mới tìm ở FINE_TUNE_MODEL/set_up_kaggle
-    shared_dir = os.path.dirname(os.path.abspath(PM.__file__))
-    ft_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "FINE_TUNE_MODEL", "set_up_kaggle"))
+    shared_dir = Path(__file__).resolve().parents[2] / "shared"
+    if not shared_dir.is_dir():
+        shared_dir = Path(PM.__file__).resolve().parent
     for extra_py in ("pronoun_qa.py", "train_utils.py", "para_mode.py"):
-        for src_dir in (shared_dir, ft_dir):
-            src_py = os.path.join(src_dir, extra_py)
-            if os.path.exists(src_py):
-                shutil.copyfile(src_py, os.path.join(bundle, extra_py))
-                break
+        shutil.copyfile(shared_dir / extra_py, os.path.join(bundle, extra_py))
     pm_copy = os.path.join(bundle, "para_mode.py")
     manifest = {"template_version": PT.TEMPLATE_VERSION, "template_sha256": _file_sha256(tpl),
                 "book": BOOK_KEY, "val": val_spec, "train_styles": list(styles), "scope": scope, "seed": SEED,

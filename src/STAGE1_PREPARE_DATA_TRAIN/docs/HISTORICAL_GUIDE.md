@@ -375,7 +375,7 @@ Kết quả được ghi vào `out_dir`: `train.jsonl`, `val.jsonl` (không nhã
 ## 9. Sau khi xuất
 
 1. Upload thư mục `drive_bundle` lên Google Drive.
-2. Xem [Stage 2](../../FINE_TUNE_MODEL/README.md) để chạy Gemma-4-E4B trên GPU và lưu adapter cùng kết quả val.
+2. Xem [Stage 2](../../STAGE2_FINE_TUNE_MODEL/README.md) để chạy Gemma-4-E4B trên GPU và lưu adapter cùng kết quả val.
 3. Nên làm thí nghiệm nhỏ so sánh `--styles both` vs `--styles unlabeled` trên Ch.1–2 trước khi quyết định có gán nhãn chi tiết toàn bộ Ch.3–10 hay không (xem hướng dẫn trong `AI_SEED_AND_LABEL_GUIDE.md`).
 
 ---

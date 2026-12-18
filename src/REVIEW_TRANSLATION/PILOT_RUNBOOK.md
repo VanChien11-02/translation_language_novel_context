@@ -41,7 +41,7 @@ data/
 ## 2. Kiểm tra file (chưa cần DB)
 
 ```
-python ctx.py check-files --source data/en/en_ch3_12.txt --target data/vi/vi_100_chuong.txt --chapters 3-12 --val-chapters 10-12 --out out
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli check-files --source data/en/en_ch3_12.txt --target data/vi/vi_100_chuong.txt --chapters 3-12 --val-chapters 10-12 --out out
 ```
 
 Đọc phần **Kết luận** ở cuối:
@@ -67,7 +67,7 @@ Báo cáo đầy đủ ở `out/check_files_report.md`: bảng từng chương (
 
 **SQL Server thật:** trên một DB mới hoặc bản sao.
 ```
-python ctx.py init-db --full
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli init-db --full
 ```
 
 Đặt tập val cố định:
@@ -80,9 +80,9 @@ echo 10-12 > seed/val_chapters.txt
 ## 4. Nhập dữ liệu
 
 ```
-python ctx.py import-annotations data/annotation_sheet_annotated.xlsx     # chương 1–2 (nhãn tay)
-python ctx.py sync-seeds                                                  # rule xưng hô, thuật ngữ, nhân vật
-python ctx.py ingest --source data/en/en_ch3_12.txt --target data/vi/vi_100_chuong.txt --chapters 3-12 --out out
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli import-annotations data/annotation_sheet_annotated.xlsx     # chương 1–2 (nhãn tay)
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli sync-seeds                                                  # rule xưng hô, thuật ngữ, nhân vật
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli ingest --source data/en/en_ch3_12.txt --target data/vi/vi_100_chuong.txt --chapters 3-12 --out out
 ```
 
 Mở `out/ingest_report.md`:
@@ -101,7 +101,7 @@ Chạy lại lệnh nhập không làm hỏng gì (idempotent).
 ## 5. Xuất dữ liệu train
 
 ```
-python ctx.py export-train --out out
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli export-train --out out
 ```
 (`--val-chapters` bỏ trống thì đọc `seed/val_chapters.txt`.)
 
@@ -135,7 +135,7 @@ Thời gian train thật **chưa đo**; lần pilot này cũng là lần đo đ�
 ## 7. Ghi adapter vào DB
 
 ```
-python ctx.py import-model --file model_info.json --activate
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli import-model --file model_info.json --activate
 ```
 
 Lần đầu không có adapter nào để so, nên được kích hoạt.
@@ -147,13 +147,13 @@ Lần đầu không có adapter nào để so, nên được kích hoạt.
 Chọn một chương **chưa có bản dịch trong DB** (ví dụ chương 13, dán thêm bản tiếng Anh).
 
 ```
-python ctx.py ingest --source data/en/en_ch13.txt --out out
-python ctx.py export-pending --chapter 13 --out out
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli ingest --source data/en/en_ch13.txt --out out
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli export-pending --chapter 13 --out out
 #   upload out/pending_bundle_ch13 -> Drive/ctx_translate/pending/ch13/ ; chạy notebook 02
 #   tải translated_chunks.jsonl về
-python ctx.py import-translated --file translated_chunks.jsonl --dry-run
-python ctx.py import-translated --file translated_chunks.jsonl
-python ctx.py merge --chapters 13
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli import-translated --file translated_chunks.jsonl --dry-run
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli import-translated --file translated_chunks.jsonl
+python -m src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli merge --chapters 13
 ```
 
 **So với Google Translate:** chọn **cùng 3–5 đoạn** (nên có cả lời thoại với xưng hô và một đoạn tả cảnh) trong `out/reading/ch013_vi.txt` và bản Google dịch; chấm từng đoạn theo:

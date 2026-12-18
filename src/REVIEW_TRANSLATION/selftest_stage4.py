@@ -2,15 +2,18 @@
 """Test Stage 4 (review theo đoạn, học lại có kiểm soát) KHÔNG cần GPU:
     python selftest_stage4.py annotation_sheet_annotated.xlsx bản_gốc_1.txt"""
 import json, os, sqlite3, subprocess, sys, tempfile
+from pathlib import Path
 from openpyxl import load_workbook
 
-xlsx, srcfile = sys.argv[1], sys.argv[2]
+xlsx, srcfile = (str(Path(path).resolve()) for path in sys.argv[1:3])
+root = Path(__file__).resolve().parents[2]
 tmp = tempfile.mkdtemp()
 dbf, out = os.path.join(tmp, "t.db"), os.path.join(tmp, "out")
-run = lambda *a, ok=True: subprocess.run([sys.executable, "ctx.py", "--sqlite", dbf, *a], check=ok,
-                                         capture_output=True, text=True)
-sys.path.insert(0, ".")
-import ctx
+run = lambda *a, ok=True: subprocess.run(
+    [sys.executable, "-m", "src.STAGE2_FINE_TUNE_MODEL.legacy_ctx.cli", "--sqlite", dbf, *a],
+    cwd=root, check=ok, capture_output=True, text=True)
+sys.path.insert(0, str(root))
+from src.STAGE2_FINE_TUNE_MODEL.legacy_ctx import review as ctx
 
 # ---- hàm thuần ----
 assert ctx.parse_refs("[3-57], 3-60:62 ; 4-1") == [(3, 57, 57), (3, 60, 62), (4, 1, 1)]
