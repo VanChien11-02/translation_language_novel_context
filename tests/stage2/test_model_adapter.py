@@ -367,6 +367,16 @@ class BatchEval(unittest.TestCase):
         self.assertTrue(all(side == "left" and pad == "<eos>" for _, side, pad in batch_tok_calls))
         self.assertEqual((tok.padding_side, tok.pad_token), ("right", None))   # đã khôi phục
 
+    def test_new_chapters_use_fixed_limit_and_skip_gold_scoring(self):
+        records = [dict(record, target=None) for record in self.recs]
+        model = FakeBatchModel(self.gold)
+        summary, rows = MA.evaluate(model, FakeBatchTok(), records, TU, PT, batch_size=4,
+                                    reference_free=True, greedy=True)
+        self.assertEqual([call[:2] for call in model.calls], [(4, 1024), (1, 1024)])
+        self.assertEqual([row["para_start"] for row in rows], [r["para_start"] for r in records])
+        self.assertEqual(summary["flagged_chunks"], 0)
+        self.assertNotIn("mean_similarity_to_gold", summary)
+
     def test_batch_size_1_is_unchanged_one_call_per_chunk(self):
         model = FakeBatchModel(self.gold)
         MA.evaluate(model, FakeBatchTok(), self.recs, TU, PT, batch_size=1, progress_every=0)

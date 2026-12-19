@@ -18,8 +18,11 @@ import json
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+if not __package__:
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from evaluation import quality_checks as Q
+else:
+    from ..evaluation import quality_checks as Q
 
 LIMITS = dict(BaseModel=100, AdapterPath=400, TemplateVersion=20)
 ARG_KEYS = ("lr", "epochs", "batch", "grad_accum", "max_seq", "seed", "packing", "styles", "train_chapters", "replay_frac",
@@ -48,9 +51,9 @@ def build_row(results, adapter_path, adapter_sha=None, samples=None, activate=Fa
               resumed_from=results.get("resumed_from"), libs=results.get("libs"), finished=results.get("finished"),
               adapter_sha256=adapter_sha, note=note)
     ev = {"summary": results.get("eval") or {},
-          "sampling": {k: a.get(k) for k in ("temperature", "top_p", "top_k", "rep_penalty", "no_repeat_ngram", "greedy", "sample_seed")}}
+          "sampling": {k: a.get(k) for k in ("temperature", "top_p", "top_k", "rep_penalty", "no_repeat_ngram",
+                                             "greedy", "sample_seed", "batch_size", "batch_sort")}}
     if samples:
-        import quality_checks as Q
         sets = sorted({s["set"] for s in samples})
         ev["quality"] = {}
         for st in sets:

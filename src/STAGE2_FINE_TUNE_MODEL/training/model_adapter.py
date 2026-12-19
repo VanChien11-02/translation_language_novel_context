@@ -170,7 +170,7 @@ def _left_padding(tok):
 
 def evaluate(model, tokenizer, recs, TU, PT, labeled_recs=None, n=None, temperature=0.3, top_p=0.9, top_k=None,
              repetition_penalty=1.05, no_repeat_ngram_size=0, greedy=False, seed=None, ban_cjk=False,
-             batch_size=1, progress_every=10, log=print, batch_sort="source"):
+             batch_size=1, progress_every=10, log=print, batch_sort="source", reference_free=False):
     """Như train_utils.generate_eval nhưng chỉnh được top_k / no_repeat_ngram_size / greedy / seed để thử cấu hình sampling.
     Gọi SAU MA.install(PT, TU, family). Trả về (summary, results) giống generate_eval.
 
@@ -191,7 +191,8 @@ def evaluate(model, tokenizer, recs, TU, PT, labeled_recs=None, n=None, temperat
     labeled_index = TU.index_labeled_paras(labeled_recs) if labeled_recs else None
     subset = recs if n is None else recs[:n]
     prompts = [PT.build_prompt_text(tokenizer, r["context"], r["paras"], r["prev"], r["examples"]) for r in subset]
-    gold_tokens = [len(tokenizer("\n".join(r["target"]), add_special_tokens=False)["input_ids"]) for r in subset]
+    if not reference_free:
+        gold_tokens = [len(tokenizer("\n".join(r["target"]), add_special_tokens=False)["input_ids"]) for r in subset]
     base_kw = dict(use_cache=True, repetition_penalty=repetition_penalty)
     if no_repeat_ngram_size:
         base_kw["no_repeat_ngram_size"] = no_repeat_ngram_size
@@ -216,7 +217,9 @@ def evaluate(model, tokenizer, recs, TU, PT, labeled_recs=None, n=None, temperat
     with _max_length_unset(model):
         for b in range(0, len(order), batch_size):
             idxs = order[b:b + batch_size]
-            kw = dict(base_kw, max_new_tokens=int(max(gold_tokens[i] for i in idxs) * 1.5) + 64)
+            # Chương 106–110 dùng cùng trần sinh với thử nghiệm hội thoại Stage 1.
+            limit = 1024 if reference_free else int(max(gold_tokens[i] for i in idxs) * 1.5) + 64
+            kw = dict(base_kw, max_new_tokens=limit)
             t0 = time.time()
             if len(idxs) == 1:
                 inputs = tokenizer(prompts[idxs[0]], return_tensors="pt", add_special_tokens=False).to(model.device)
@@ -237,7 +240,13 @@ def evaluate(model, tokenizer, recs, TU, PT, labeled_recs=None, n=None, temperat
             slots += steps * len(idxs)
             for j, i in enumerate(idxs):
                 text = tokenizer.decode(out[j][n_in:], skip_special_tokens=True)
-                r = TU.score_output(subset[i], text, labeled_index=labeled_index)
+                if reference_free:
+                    rec = subset[i]
+                    _, flags = PT.parse_output(text, rec["paras"])
+                    r = dict(chapter=rec["chapter"], para_start=rec["para_start"], flags=flags,
+                             source=[p["text"] for p in rec["paras"]], output=text)
+                else:
+                    r = TU.score_output(subset[i], text, labeled_index=labeled_index)
                 n_out = len(tokenizer(text, add_special_tokens=False)["input_ids"])
                 r["seconds"], r["tokens_in"], r["tokens_out"] = round(sec / len(idxs), 2), n_in, n_out
                 results[i] = r
@@ -249,7 +258,10 @@ def evaluate(model, tokenizer, recs, TU, PT, labeled_recs=None, n=None, temperat
                 log(f"[eval] {done}/{len(subset)} chunk, {el:.0f}s ({el / done:.1f}s/chunk, khoảng {tok_total / max(el, 1e-9):.1f} token/s), "
                     f"còn khoảng {el / done * (len(subset) - done) / 60:.0f} phút")
     elapsed = time.time() - t_start
-    summary = TU.summarize(results)
+    if reference_free:
+        summary = dict(n_samples=len(results), flagged_chunks=sum(bool(r["flags"]) for r in results))
+    else:
+        summary = TU.summarize(results)
     summary["timing"] = dict(chunks=len(subset), batch_size=batch_size, seconds=round(elapsed, 1),
                              sec_per_chunk=round(elapsed / max(len(subset), 1), 2),
                              tokens_out=tok_total, tok_per_s=round(tok_total / max(elapsed, 1e-9), 1),

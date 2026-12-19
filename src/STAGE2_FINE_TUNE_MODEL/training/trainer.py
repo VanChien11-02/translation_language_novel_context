@@ -1,17 +1,9 @@
 """Train và đánh giá các model trên bundle Stage 1.
 
-Kaggle (bật Internet, GPU T4):
-  !pip install -q unsloth
-  !python compare_models.py --model gemma-3-4b --data-dir /kaggle/input/<dataset>/drive_bundle --out-dir /kaggle/working/runs
-Chạy thử nhanh (vài phút, kiểm tra pipeline):  thêm  --max-steps 8 --eval-n 2
-
-THỬ SAMPLING KHÁC KHÔNG CẦN TRAIN LẠI (nạp adapter đã lưu ở <out-dir>/<model>/adapter):
-  !python compare_models.py --model gemma-3-4b --data-dir ... --out-dir /kaggle/working/runs \
-      --eval-only --tag _greedy --greedy --rep-penalty 1.1 --eval-sets labeled
-Kết quả ghi vào <out-dir>/<model><tag>/ nên nằm cạnh lần chạy gốc; compare_results.py sẽ gom tất cả.
-
-Ghi chú: adapter lưu bằng model.save_pretrained; nạp lại bằng Unsloth from_pretrained(<thư mục adapter>).
-Preflight Gemma-4-E4B có thể chạy trên CPU trước khi mở phiên GPU.
+Từ gốc dự án, dùng cấu hình Gemma-4-E4B qua stage2.py.
+  python src/STAGE2_FINE_TUNE_MODEL/stage2.py --data-dir data/export/drive_bundle --preflight-only
+Trên Kaggle, xem STAGE2_RUNBOOK.md và notebooks/train-gemma4-e4b.ipynb.
+Đánh giá lại bằng --eval-only --adapter-dir DIR --tag _eval --eval-sets unlabeled.
 """
 import argparse
 import json
@@ -23,7 +15,8 @@ from pathlib import Path
 
 from . import model_adapter as MA, stage2_inputs as inputs, resume_utils as RU
 from .tokenization import token_lengths, length_stats
-from ..evaluation.evaluate import evaluate_sets
+from ..evaluation.evaluate import evaluate_sets, evaluate_new_chapters
+from ..evaluation.result_archive import export_results
 from ..integration.hub_sync import HubSync, make_push_callback
 
 SHARED_DIR = Path(__file__).resolve().parents[2] / "shared"
@@ -62,12 +55,13 @@ def train_model(args, name, preset, Loader, PT, TU, cfg, out, run_name, train):
         if tr == 0:
             sys.exit("Adapter đã nạp nhưng không có tham số LoRA nào trainable; dừng để khỏi train vô ích.")
     elif preset["loader"] == "model":
-        model = FastModel.get_peft_model(model, finetune_vision_layers=False, finetune_language_layers=True,
-                                         finetune_attention_modules=True, finetune_mlp_modules=True,
-                                         r=args.rank, lora_alpha=args.rank, lora_dropout=0, bias="none",
-                                         random_state=args.seed)
+        model = Loader.get_peft_model(
+            model, finetune_vision_layers=False, finetune_language_layers=True,
+            finetune_attention_modules=True, finetune_mlp_modules=True,
+            r=args.rank, lora_alpha=args.rank, lora_dropout=0, bias="none",
+            random_state=args.seed)
     else:
-        model = FastLanguageModel.get_peft_model(
+        model = Loader.get_peft_model(
             model, r=args.rank, lora_alpha=args.rank, lora_dropout=0, bias="none",
             target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
             use_gradient_checkpointing="unsloth", random_state=args.seed)
@@ -175,6 +169,7 @@ def main(argv=None):
     ap.add_argument("--model-name", help="ghi đè tên model trên HF (mặc định theo preset)")
     ap.add_argument("--data-dir", required=True, help="thư mục drive_bundle (có manifest.json, train.jsonl, ...)")
     ap.add_argument("--out-dir", default="runs")
+    ap.add_argument("--review-zip", type=Path, help="Ghi ZIP đánh giá gọn vào đường dẫn mới sau khi dịch xong.")
     ap.add_argument("--styles", default="labeled", help="kiểu mẫu train: labeled | unlabeled | labeled,unlabeled")
     ap.add_argument("--preflight-only", action="store_true", help="kiểm tra bundle v2 và số mẫu rồi thoát trước khi dùng GPU")
     ap.add_argument("--tokenizer-dir", type=Path, help="tokenizer cục bộ để đo độ dài trong preflight")
@@ -208,7 +203,8 @@ def main(argv=None):
     ap.add_argument("--top-k", type=int, default=0, help="0 = tắt")
     ap.add_argument("--rep-penalty", type=float, default=1.05)
     ap.add_argument("--no-repeat-ngram", type=int, default=0, help="0 = tắt (tiếng Việt lặp âm tiết hợp lệ nên đặt thấp dễ hại)")
-    ap.add_argument("--batch-size", type=int, default=1, help="dịch theo lô N chunk cùng lúc (nhanh hơn nhiều; mặc định 1 để giữ kết quả cũ). Đừng trộn batch-size khác nhau khi so sánh ghép cặp")
+    ap.add_argument("--batch-size", type=int, default=4, help="Số chunk dịch mỗi lô đánh giá (mặc định 4). Dùng cùng giá trị khi so sánh adapter.")
+    ap.add_argument("--new-chapters", type=Path, help="JSON chứa các chunk chưa có bản dịch tham chiếu để đối chiếu sau val")
     ap.add_argument("--batch-sort", choices=["source", "prompt"], default="source", help="cách gom chunk vào lô khi --batch-size > 1")
     ap.add_argument("--ban-cjk", action="store_true", help="cấm sinh token chữ Hán/Nhật/Hàn khi dịch (Qwen hay lẫn chữ Hán vào bản dịch tiếng Việt)")
     ap.add_argument("--greedy", action="store_true", help="không lấy mẫu ngẫu nhiên (bỏ qua temperature/top-p/top-k)")
@@ -227,6 +223,10 @@ def main(argv=None):
             ap.error("Cấu hình Stage 2 chứa khóa không được hỗ trợ.")
         ap.set_defaults(**config)
     args = ap.parse_args(argv)
+    if args.review_zip and args.review_zip.exists():
+        ap.error("ZIP đánh giá đã tồn tại. Chọn đường dẫn mới.")
+    if args.batch_size < 1:
+        ap.error("--batch-size phải từ 1 trở lên.")
     if args.model not in MA.PRESETS:
         ap.error("Chọn --model hoặc đặt model hợp lệ trong --config.")
     if args.max_seq < 1 or args.save_steps < 0 or args.save_total_limit < 1 or args.hub_keep_last < 1:
@@ -249,6 +249,10 @@ def main(argv=None):
     val_labeled = TU.load_val_labeled(args.data_dir)
     if args.preflight_only or args.require_full_bundle:
         inputs.verify_splits(man, train, val_unlabeled, val_labeled, TU.validate_records)
+    new_chapters = []
+    if args.new_chapters:
+        new_chapters = json.loads(args.new_chapters.read_text(encoding="utf-8"))
+        inputs.verify_new_chapters(new_chapters, train, val_unlabeled, val_labeled)
     preset = MA.PRESETS[args.model]
     styles = {style.strip() for style in args.styles.split(",")}
     selection = None
@@ -314,19 +318,31 @@ def main(argv=None):
     eval_start = time.perf_counter()
     summary, samples = evaluate_sets(model, ttok, PT, TU, args, val_unlabeled, val_labeled)
     eval_seconds = round(time.perf_counter() - eval_start, 3)
+    if args.eval_only:
+        shutil.copyfile(Path(args.data_dir) / "manifest.json", Path(out) / "bundle_manifest.json")
 
-    TU.write_json(os.path.join(out, "results.json"), dict(
+    report = dict(
         model=run_name, base_model=args.model, hf_name=name, family=preset["family"], template_version=man["template_version"],
         bundle_sha256=man.get("sha256"), styles=sorted(styles), eval_only=args.eval_only,
         init_adapter=args.init_adapter, train_chapters=args.train_chapters, replay_frac=args.replay_frac,
         save_steps=args.save_steps, hub_repo=args.push_to_hub,
         hub_subdir=(args.hub_subdir or run_name) if args.push_to_hub else None,
         train_selection=selection, eval_seconds=eval_seconds, args={k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
-        eval=summary, libs=TU.lib_versions(), finished=TU.utcnow(), **training))
+        eval=summary, libs=TU.lib_versions(), finished=TU.utcnow(), **training)
     with open(os.path.join(out, "samples.jsonl"), "w", encoding="utf-8") as f:
         for s in samples:
             f.write(json.dumps(s, ensure_ascii=False) + "\n")
+    results_path = os.path.join(out, "results.json")
+    TU.write_json(results_path, report)
+    if new_chapters:
+        report["new_chapters"] = evaluate_new_chapters(model, ttok, PT, TU, args, new_chapters, Path(out))
+        report["finished"] = TU.utcnow()
+        TU.write_json(results_path, report)
+    if args.review_zip:
+        export_results(args.review_zip, [Path(out)])
     if sync:
+        if new_chapters:
+            sync.push_file(os.path.join(out, "new_chapters.jsonl"))
         sync.push_file(os.path.join(out, "results.json"))
         sync.push_file(os.path.join(out, "samples.jsonl"))
     print(f"xong: {out}  (train {training['train_seconds']}s, đỉnh VRAM {training['peak_vram_gb']} GB)")

@@ -73,6 +73,16 @@ def verify_splits(manifest, train, val, val_labeled, validate_records):
         raise ValueError("Phát hiện đoạn trùng giữa train và val.")
 
 
+def verify_new_chapters(rows, *splits):
+    if not rows or any(r.get("target") is not None or not r.get("paras") for r in rows):
+        raise ValueError("Chương mới cần có đoạn nguồn và chưa có bản tham chiếu.")
+    if len(paragraph_positions(rows)) != sum(len(r["paras"]) for r in rows):
+        raise ValueError("Trùng đoạn trong chương mới.")
+    known = {r["chapter"] for split in splits for r in split}
+    if any(r["chapter"] in known for r in rows):
+        raise ValueError("Chương mới trùng với train hoặc val.")
+
+
 def prepare_training(train, args, validate_records):
     styles = {style.strip() for style in args.styles.split(",")}
     if not styles <= STYLES:

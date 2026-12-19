@@ -25,12 +25,22 @@ Dùng lại chính xác `--val` của bundle đang so sánh. Ví dụ chương 1
 
 ```powershell
 python src/STAGE1_PREPARE_DATA_TRAIN/steps/step12_export.py --out output/stage4-export --val "2:78-" --include-reviewed
-python -m src.STAGE2_FINE_TUNE_MODEL.training.trainer --model qwen3-4b --rank 16 --data-dir output/stage4-export/drive_bundle --styles labeled,unlabeled --train-chapters 101 --init-adapter runs/previous/adapter --replay-frac 0.25 --seed 13
+python -m src.STAGE2_FINE_TUNE_MODEL.training.trainer --model qwen3-4b --rank 16 --data-dir output/stage4-export/drive_bundle --styles labeled,unlabeled --train-chapters 101 --init-adapter runs/previous/adapter --replay-frac 0.25 --seed 13 --batch-size 4
 ```
 
 Ngay sau khi mở chương thành công, revision 0 loại chương khỏi nguồn train cũ. Lệnh đầu xuất một mẫu unlabeled cho mỗi chunk đủ điều kiện của chương đã chốt, dùng cấu hình prev/examples/scope và pronoun_config đã lưu lúc mở chương. Nếu thiếu manifest_pending_chN.json hoặc manifest thiếu digest hay cấu hình prompt, vẫn có thể đọc, sửa và chốt chương. Trước khi xuất chunk của chương đó, khôi phục manifest gốc cạnh pending_chunks_chN.jsonl rồi chạy lại stage4.py open với cùng run và workspace. Mọi chương review có mặt trong danh sách val đều bị loại khỏi train. `--review-limit N` giới hạn chunk mới và ưu tiên chunk có bản sửa do người đọc gắn `meaning`. Xem số đủ điều kiện, bị loại, thực xuất trong `export_report.md`.
 
 Lệnh thứ hai chạy trên máy train. Thay danh sách chương bằng các chương mới của đợt này. Replay lấy 25% số mẫu cũ còn lại sau lọc kiểu. Trong fixture CPU, export tạo 3 chunk mới (2 có sửa, 1 có sửa nghĩa) và 8 mẫu cũ. Selector lấy 3 mới + 2 replay; với limit 1, export chỉ ghi 1 chunk mới có sửa nghĩa.
+
+### Đánh giá trước và sau khi học lại
+
+Stage 4 dùng chung trainer Stage 2. Mặc định `--batch-size 4` dịch bốn chunk mỗi lô đánh giá. Tham số `--batch` điều khiển huấn luyện. Với Gemma-4-E4B, dùng cùng bundle và cùng tham số sinh để đo mức quên trên val không nhãn. Ví dụ dưới đây giả định hai adapter đã có trên máy và các thư mục đầu ra mới.
+
+```powershell
+python src/STAGE2_FINE_TUNE_MODEL/stage2.py --data-dir output/stage4-export/drive_bundle --eval-only --adapter-dir runs/previous/adapter --tag _before --eval-sets unlabeled --batch-size 4
+python src/STAGE2_FINE_TUNE_MODEL/stage2.py --data-dir output/stage4-export/drive_bundle --eval-only --adapter-dir runs/after/adapter --tag _after --eval-sets unlabeled --batch-size 4
+python -m src.STAGE2_FINE_TUNE_MODEL.evaluation.paired_compare runs/gemma-4-e4b_after runs/gemma-4-e4b_before --set unlabeled --by-chapter
+```
 
 ### Đọc và sửa bằng Excel (cùng việc với TXT, kể cả chương không có bản người)
 

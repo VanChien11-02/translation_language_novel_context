@@ -110,6 +110,22 @@ def check_same_bundle(dirs_a, dirs_b):
     return problems
 
 
+def check_generation(dirs):
+    """Compare recorded decoding settings, allowing old results with missing fields."""
+    runs = []
+    for directory in dirs:
+        path = os.path.join(directory, "results.json")
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as stream:
+                runs.append(json.load(stream).get("args") or {})
+    fields = ["batch_size", "greedy", "rep_penalty", "no_repeat_ngram", "ban_cjk", "eval_n"]
+    if any(int(run.get("batch_size") or 1) > 1 for run in runs):
+        fields.append("batch_sort")
+    if any(not run.get("greedy") for run in runs):
+        fields.extend(["temperature", "top_p", "top_k"])
+    return [field for field in fields if len({run[field] for run in runs if field in run}) > 1]
+
+
 def by_chapter_rows(A, B):
     """[(chương, số chunk, {metric: (A, B, A-B)})] cho từng chương; không có khoảng tin cậy vì mỗi chương chỉ vài chunk."""
     rows = []
@@ -141,6 +157,9 @@ if __name__ == "__main__":
     ap.add_argument("--by-chapter", action="store_true", help="thêm bảng chênh lệch theo từng chương")
     ap.add_argument("--split-at", type=int, help="tách thêm hai bảng: chương <= N (chương cũ, đo mức quên) và chương > N (chương mới)")
     args = ap.parse_args()
+    different = check_generation(args.a.split(",") + args.b.split(","))
+    if different:
+        sys.exit("Khác cấu hình sinh, hãy chạy lại --eval-only với cùng " + ", ".join(different))
     probs = check_same_bundle(args.a.split(","), args.b.split(","))
     if probs:
         print("CẢNH BÁO so sánh không công bằng:\n  - " + "\n  - ".join(probs))

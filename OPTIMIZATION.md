@@ -8,7 +8,7 @@ Mốc trước tối ưu là [5117dee](https://github.com/VanChien11-02/translat
 | --- | --- | --- |
 | Chuẩn bị cặp EN–VI có nhãn | [Hướng dẫn Stage 1](src/STAGE1_PREPARE_DATA_TRAIN/STAGE1_RUNBOOK.md) và [stage1.py](src/STAGE1_PREPARE_DATA_TRAIN/stage1.py) với `prepare`, `export` | Dữ liệu SQL, tập train/val và `drive_bundle` |
 | Nhập cặp EN–VI chưa gán nhãn | [step13_ingest.py](src/STAGE1_PREPARE_DATA_TRAIN/steps/step13_ingest.py) | Chương và đoạn song ngữ cho nhánh chưa gán nhãn |
-| Huấn luyện và đánh giá | [Notebook Gemma](src/STAGE2_FINE_TUNE_MODEL/notebooks/train_gemma4_e4b.ipynb) và [hướng dẫn Stage 2](src/STAGE2_FINE_TUNE_MODEL/STAGE2_RUNBOOK.md) | Adapter, cấu hình, kết quả đánh giá |
+| Huấn luyện và đánh giá | [Notebook Gemma](src/STAGE2_FINE_TUNE_MODEL/notebooks/train-gemma4-e4b.ipynb) và [hướng dẫn Stage 2](src/STAGE2_FINE_TUNE_MODEL/STAGE2_RUNBOOK.md) | Adapter, cấu hình, kết quả đánh giá |
 | Dịch chương EN với adapter sẵn có | [Hướng dẫn Stage 3](src/STAGE3_TRANSLATE/STAGE3_HUONG_DAN.md) và [sơ đồ](images/workflow_stage_3.png) | Pending kèm ngữ cảnh, kết quả JSONL và manifest của lần chạy |
 | Đọc, sửa và chốt chương | [Hướng dẫn Excel](src/REVIEW_TRANSLATION/STAGE4_EXCEL_QUICKSTART.md) và [stage4.py](src/REVIEW_TRANSLATION/stage4.py) | Tiến độ và bản duyệt gắn với đúng chương và lần dịch |
 
@@ -512,3 +512,63 @@ Theo dõi thiếu hoặc thừa đoạn, đổi vai, xưng hô, thuật ngữ, l
 - Xóa `src/FINE_TUNE_MODEL` theo yêu cầu sau khi đối chiếu bốn module còn lại với `src/shared/` bằng SHA-256. Stage 1 lấy các module đi kèm bundle từ bản dùng chung. Các thử nghiệm và notebook lịch sử nằm trong thư mục Stage 2 mới.
 - Cập nhật lệnh train tiếp của Stage 4 và hai self-test lịch sử sang điểm vào trong `src/STAGE2_FINE_TUNE_MODEL/`. Khi chạy CLI lịch sử, đặt `CTX_LEGACY_HOME` tới runtime đã dùng trước đây. Giữ tài liệu kiểm kê cũ trong thư mục thí nghiệm để tra lịch sử.
 - Đóng gói lại `output/stage2/gemma4-kaggle.zip` từ cây mã hiện tại và đối chiếu từng tệp trong ZIP với nguồn.
+
+### Nhận diện đầu vào Kaggle trong notebook
+
+- Sửa ô khởi tạo đang gọi biến `CODE_ZIP` sau khi ô cấu hình đã đổi tên thành `CODE_INPUT`. Notebook tự nhận dataset Kaggle đã giải nén hoặc ZIP còn nguyên, tự tìm bundle train và val, đồng thời in hai đường dẫn đang dùng. Khi có nhiều phiên bản, có thể chọn đường dẫn trong ô cấu hình. Giữ tên notebook theo bản người dùng đã đổi và cập nhật liên kết.
+- Kiểm thử tự tìm thư mục đã giải nén, đọc ZIP và chọn đường dẫn khi nhiều dataset cùng xuất hiện. Chạy preflight từ mã giải nén theo cấu trúc Kaggle với bundle thật, chọn đủ 2.959 mẫu train, 76 val và 80 val có nhãn.
+
+### Sửa lỗi tạo LoRA khi chạy smoke trên Kaggle
+
+- Sửa `train_model()` để gọi `get_peft_model()` trên loader mà CLI đã chọn và truyền vào. Áp dụng cho cả nhánh Gemma lẫn nhánh model ngôn ngữ, giữ nguyên tham số LoRA.
+- Thêm kiểm thử mô phỏng cả hai nhánh từ lúc nạp model đến lúc lưu adapter. Bộ kiểm thử Stage 2 đạt 101/101 khi chạy cùng bundle thật. Phiên smoke trên GPU Kaggle cần chạy lại để xác nhận.
+- Đóng gói lại `output/stage2/gemma4-kaggle.zip` và đối chiếu 23 tệp với mã nguồn. Dùng bản ZIP mới cho dataset mã Stage 2 trên Kaggle.
+
+## Stage 2D · Đánh giá Gemma-4-E4B và chuẩn bị đối chiếu adapter
+
+### Kết quả thực tế của `stage2_full_recent_v1`
+
+- Đọc ba tệp gốc trong [result_train](output/stage2/result_train/). Manifest và SHA-256 của train, val, val_labeled khớp với bundle trên máy. Đối chiếu từng nguồn và đích, chấm lại đủ 156 chunk. Hai tập bao phủ cùng 1.029 đoạn của năm chương. Mọi nhãn đoạn xuất hiện đủ, đúng thứ tự. Không thấy vòng lặp đạt ngưỡng 6 hoặc chunk có thêm chữ Hán, Nhật, Hàn.
+- Train dùng `recent`, một epoch, 2.959 mẫu, 370 bước optimizer, loss 0,6002. Mẫu dài nhất 3.062/3.072 token, giữ đủ dữ liệu. Train hết 4 giờ 15 phút 19 giây, đỉnh bộ nhớ train được ghi là 5,77 GiB. Đánh giá batch 1 hết 5 giờ 28 phút 11 giây, khoảng 3,1 token/giây. Hai bước cộng lại 9 giờ 43 phút 30 giây.
+
+| Tập | Chunk | Giây/chunk | Độ giống bản tham chiếu | Cảnh báo xưng hô | Còn lại sau đối chiếu tham chiếu | Nghi sai vai |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Không nhãn, phép đo chính | 76 | 129,96 | 0,7482 | 53/676 (7,84%) | 46 | 5 |
+| Có nhãn, dùng chẩn đoán | 80 | 122,66 | 0,7529 | 21/676 (3,11%) | 19 | 3 |
+
+- Bản tham chiếu có 20 đoạn bị báo. Loại các vị trí trùng cảnh báo theo cách tính của `paired_compare.py` bỏ 7 trường hợp không nhãn và 2 có nhãn. Còn 35 đoạn chỉ bị báo khi thiếu nhãn, 8 chỉ bị báo khi có nhãn và 11 ở cả hai. Biên chunk cũng thay đổi giữa hai tập. Đây là tín hiệu để kiểm tra người nói và người nghe. Chưa thể quy toàn bộ mức chênh cho nhãn hay cho prompt gợi ý tự động.
+- Chương 48 và 58 chiếm 36/46 cảnh báo ròng ở bản không nhãn. Ưu tiên đọc 48-22 đến 48-24, 48-71, 48-225 và 58-240. Cả hai bản đảo vai Sensei và Wakamo ở 85-8. 58-144 và 58-146 cần xem cách Aris tự gọi tên. Kiểm tra bằng [trang đối chiếu 2D](output/stage2/stage2d-review.html), mở mặc định 11 đoạn ưu tiên và có thể lọc toàn bộ 1.029 đoạn.
+- Ở tập không nhãn, 167/169 lượt có cụm nguồn trong đoạn và cụm đích trong bản tham chiếu cũng xuất hiện đúng cụm đích khi so chữ thường. Đọc lại 10-179 và 48-232. Có 14 đoạn lệch tập từ chỉ số và một chunk bị báo kéo dài ký tự. Ví dụ 32-88 dùng “1 đấu 1” đúng ý nguồn “1:1”. Cảnh báo cần đọc theo nghĩa và ngữ cảnh.
+
+### Thay đổi và kiểm tra
+
+- Chuyển `batch_size` đánh giá sang 4 trong cấu hình, CLI trainer dùng chung với Stage 4 và notebook. Thêm kiểm tra giá trị dương. Batch train vẫn là 1, tích lũy gradient 8. Cập nhật [runbook 2D](src/STAGE2_FINE_TUNE_MODEL/STAGE2_RUNBOOK.md) và [hướng dẫn đánh giá Stage 4](src/REVIEW_TRANSLATION/STAGE4_REVIEW_RETRAIN.md).
+- Thêm chế độ `compare` đọc hai adapter từ cùng revision của Hub, chạy `--eval-only` trên từng adapter và tạo một ZIP nhỏ chứa dữ liệu đánh giá, phiên bản Hub và báo cáo theo cặp. Lưu manifest khi đánh giá riêng, thêm chi tiết nghi sai vai và cảnh báo tham chiếu trong mẫu. Ghi kết quả val trước khi dịch chương mới. Kiểm tra cùng cấu hình sinh, batch, mã băm và tập chunk trước khi kết luận.
+- Đóng gói lại ZIP mã và tạo `output/stage2/gemma4-kaggle-2d.zip` bằng tùy chọn `--dialogue-archive`. Chỉ lấy dữ liệu phương án A từ thử nghiệm Stage 1 cho chương 106–110, 54 chunk và 686 đoạn. Kiểm tra trùng với train và val. Lưu riêng bản dịch chương mới, cờ cấu trúc, thời gian và mã băm đầu vào.
+- Kiểm thử Stage 2 với bundle thật đạt 105/105. Stage 4 đạt 26, bỏ qua 1 theo môi trường. Kiểm tra gói độc lập từ preflight tới ZIP kết quả bằng bundle thật và mô phỏng Hub, GPU. Cập nhật Graphify.
+
+### Điều kiện chốt
+
+Kết quả cũ của `ch1-90-full-v1` có SHA-256 hai tập val khác lượt mới và có thêm chương 33. Giữ `stage2_full_recent_v1` làm ứng viên. Chờ chạy so sánh GPU cùng batch 4 và đọc chương 106–110 trước khi thay adapter. Đo thời gian thực tế và kiểm tra VRAM trong chính lượt này. Thử `diverse` sau khi có mốc đối chiếu công bằng.
+
+## Stage 2E · Chốt ứng viên và đóng gói kết quả
+
+### Quyết định sau đối chiếu 2D
+
+- Dùng `gemma-4-e4b/stage2_full_recent_v1` cho đợt dịch thử có người duyệt khi bắt đầu Stage 3. Giữ `gemma-4-e4b/ch1-90-full-v1` để đối chiếu và dự phòng. Chưa kích hoạt model trong SQL hoặc đổi cấu hình dịch Stage 3.
+- Đối chiếu `output/stage2/stage2d-zlymsmps.zip` với cùng batch đánh giá 4. Mỗi adapter giữ đúng cấu trúc 130/130 chunk, gồm 76 chunk val và 54 chunk chương 106–110. Độ giống bản tham chiếu tăng từ 0,7407 lên 0,7481, số đoạn lệch số giảm từ 21 xuống 14. Trên chương mới, số lần khớp thuật ngữ tăng từ 96 lên 110 trên 120, trong đó 11 lần tăng đến từ một thuật ngữ. Xem [chi tiết benchmark](docs/STAGE2_FINETUNE.md).
+- Cảnh báo xưng hô ròng tăng từ 36 lên 47, nghi sai vai tăng từ 3 lên 5. Khoảng tin cậy 95% cho chênh lệch xưng hô ròng mỗi chunk chứa 0. Cần người duyệt hội thoại trong đợt thử. Chưa cần chạy thêm một lượt train hay benchmark toàn bộ trước khi bàn Stage 3.
+
+### Thay đổi
+
+- Thêm [danh mục adapter](src/STAGE2_FINE_TUNE_MODEL/adapter_registry.json) vào gói Kaggle. Lưu đường dẫn hai adapter, revision Hub, cấu hình và SHA-256 dữ liệu từng lượt train, thông tin manifest của ứng viên và tập đánh giá chung. Bản cũ chỉ có mã băm dữ liệu từ kết quả train, thiếu manifest gốc.
+- Notebook lấy cặp mặc định và revision đã kiểm chứng từ danh mục. Khi tự chọn cặp khác, trình so sánh lấy cùng một revision cho cả hai. Giữ riêng batch train 1 và batch đánh giá 4.
+- Dùng chung `evaluation/result_archive.py` cho so sánh và xuất kết quả. Bổ sung `stage2.py export-results` cho lượt cũ, `--review-zip` cho trainer và ZIP riêng cho smoke, train, resume trước khi tải kết quả cuối lên Hub. Kiểm tra mã băm và số mẫu, tránh ghi đè. Chỉ lấy manifest, báo cáo, mẫu val và bản dịch chương mới nếu có. ZIP so sánh thêm `paired.md` và `adapters.json`.
+- Sửa import khi chạy riêng `integration/register_model_version.py`, ghi thêm batch đánh giá và cách sắp xếp. Kiểm tra bằng dry-run với template v2 và kết quả train 2.959 mẫu. Không ghi SQL.
+- Sao lưu 11 tài liệu vào `output/stage2/docs-before-2e.zip`. Cập nhật 9 tệp trong `docs/` gồm hai hướng dẫn chuẩn bị dữ liệu, hai báo cáo A/B, [sơ đồ Stage 1–2](docs/STAGE1_STAGE2_UPDATES.md), hai hướng dẫn Stage 2 và hai ghi chú lịch sử Kaggle. Giữ số liệu thử nghiệm cũ, phân biệt quy trình hiện hành. Sửa mốc chương val trong runbook Stage 1, cập nhật README và runbook Stage 2. Kiểm tra liên kết và khối lệnh Markdown.
+
+### Kiểm thử
+
+- Bổ sung kiểm thử xuất ZIP, chọn adapter và chạy notebook. Bộ offline đạt 848/884, bỏ qua 36 theo môi trường. Bộ Stage 2 với bundle thật đạt 108/108.
+- Đóng gói lại `gemma4-kaggle.zip` (26 tệp) và `gemma4-kaggle-2d.zip` (27 tệp), đối chiếu từng tệp và mã băm đầu vào chương mới. Xuất `output/stage2/stage2_full_recent_v1-review.zip` từ lượt train cũ, 3 tệp khớp bản gốc, khoảng 211 KiB.
+- Chạy preflight với bundle thật, mô phỏng Hub và dùng lại đầu ra GPU đã lưu cho notebook compare. Cả 10 tệp ZIP khớp từng byte với kết quả 2D. Không chạy lại GPU hoặc tải dữ liệu lên Hub. Đã cập nhật Graphify.

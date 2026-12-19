@@ -87,6 +87,19 @@ class Paired(unittest.TestCase):
     def test_no_common_chunks_returns_empty_instead_of_crashing(self):
         self.assertEqual(P.compare(metrics_map([1]), {(99, 0): dict(pron=1, numdiff=0, fail=0, artifact=0, sim=0.5)}, boot=50), ([], 0))
 
+    def test_same_bundle_with_different_batch_sizes_is_not_comparable(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as root:
+            dirs = [self.make_run(root, name, "v", "l") for name in ("old", "new")]
+            for directory, batch in zip(dirs, (1, 4)):
+                path = Path(directory) / "results.json"
+                data = json.loads(path.read_text())
+                data["args"] = {"batch_size": batch, "greedy": True}
+                path.write_text(json.dumps(data))
+            self.assertEqual(P.check_generation(dirs), ["batch_size"])
+
     def test_by_chapter_rows_and_render(self):
         def mm(ch, vals):
             return {(ch, i): dict(pron=v, numdiff=0.0, fail=0.0, artifact=0.0, sim=0.7) for i, v in enumerate(vals)}

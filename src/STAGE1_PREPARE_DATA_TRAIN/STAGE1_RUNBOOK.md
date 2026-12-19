@@ -125,7 +125,7 @@ python run_tests.py bundle
 
 Mở dashboard của lần xem trước và kiểm tra số mẫu, độ dài token tối đa, số mẫu phải rút ví dụ và cách chọn ví dụ. Kiểm tra đối chiếu bundle bằng lệnh cuối sau khi tự công bố. Khi chạy lại từ file nguồn, giữ `data/transfer_and_annotation/stage1_reviewed_paragraphs.json` cùng dữ liệu Stage 1 để dùng lại các chỉnh sửa đã khớp EN–VI.
 
-`export` dùng dữ liệu SQL và mặc định `styles=both`. `--include-reviewed` cần [schema Stage 4](../../sql/stage4_review.sql). `--review-limit N` giới hạn chunk duyệt. Thiếu bảng thì dừng. Không lấy bản máy thay cho chương đang duyệt. Cấu hình val mặc định gồm 10, 32, 48, 58, 85. Bundle tham chiếu local có thêm 33. Khi so sánh cần khớp cấu hình và đầu vào. Nếu chưa cấu hình `--tokenizer` cho Gemma-4-E4B thì số token hiện **chưa đo**.
+`export` dùng dữ liệu SQL và mặc định `styles=both`. `--include-reviewed` cần [schema Stage 4](../../sql/stage4_review.sql). `--review-limit N` giới hạn chunk duyệt. Thiếu bảng thì dừng. Không lấy bản máy thay cho chương đang duyệt. Cấu hình val mặc định gồm 10, 32, 48, 58, 85. Bundle 2E dùng đúng năm chương này. Bundle cũ của `ch1-90-full-v1` có thêm 33. Khi so sánh cần khớp cấu hình và đầu vào. Nếu chưa cấu hình `--tokenizer` cho Gemma-4-E4B thì số token hiện **chưa đo**.
 
 `data/export/drive_bundle/` chỉ được thay sau kiểm tra. Các bản xuất nằm tại `versions/<phiên-bản>/` cạnh bundle, bản trước nằm trong `previous/` nếu có. Muốn khôi phục, kiểm tra manifest bản trước và giữ riêng bản hiện tại trước khi đổi lại. Nhập SQL và công bố bundle là hai bước riêng. Khi SQL đã lưu nhưng xuất lỗi, chạy lại riêng `export` với cùng cấu hình.
 

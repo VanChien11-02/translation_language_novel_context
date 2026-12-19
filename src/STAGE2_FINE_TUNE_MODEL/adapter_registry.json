@@ -1,0 +1,85 @@
+{
+  "repo": "vchiendev/novel-adapters",
+  "revision": "91d2903a3cb8799d532c23332b0645e53068cf94",
+  "model": "gemma-4-e4b",
+  "template_version": "v2",
+  "candidate": {
+    "subdir": "gemma-4-e4b/stage2_full_recent_v1",
+    "train_bundle_sha256": {
+      "train.jsonl": "80830d8a4694eb7862992b17f8a1c7fc1db6d253861d65b2307577afe51ecb40",
+      "val.jsonl": "ae5d12d42dd8e77bb7f8e5bb805c60d31bc7b876642402069d4c188efb58b479",
+      "val_labeled.jsonl": "216b93e64cf6936bb62181a0e9467880ce2deb35e3e4743f48bec99cc6fdbcc2"
+    },
+    "train_config": {
+      "train_chapters": null,
+      "rank": 8,
+      "lr": 0.0002,
+      "seed": 13,
+      "epochs": 1,
+      "batch": 1,
+      "grad_accum": 8,
+      "max_seq": 3072,
+      "styles": "labeled,unlabeled",
+      "save_steps": 25,
+      "packing": false
+    },
+    "n_train": 2959,
+    "optimizer_steps": 370,
+    "train_manifest_sha256": "720738664943befeb9fba48be51e8ecf5afadc3548aa0c71ecc01ad65b0d560c",
+    "benchmark": {
+      "mean_similarity_to_gold": 0.7481,
+      "pronoun_checked": 676,
+      "pronoun_violations": 54,
+      "pronoun_net": 47,
+      "pronoun_role_suspicions": 5,
+      "val_seconds": 2872.5,
+      "new_chapters_seconds": 2235.0
+    }
+  },
+  "baseline": {
+    "subdir": "gemma-4-e4b/ch1-90-full-v1",
+    "train_bundle_sha256": {
+      "train.jsonl": "d41b2794520ea651c55e76cde3067814e6e1fa786c204746bbec654d293f4218",
+      "val.jsonl": "b240d67b2e87e3e403dccd918d984ae0b9e9cf8ae3b8439a70dfb6859ad88b79",
+      "val_labeled.jsonl": "7ee05f33ea42215d48c064d25f99ca4932fad9da10ff3687afc604d42b9a4d1e"
+    },
+    "train_config": {
+      "train_chapters": "1-90",
+      "rank": 16,
+      "lr": 0.0002,
+      "seed": 13,
+      "epochs": 2.0,
+      "batch": 1,
+      "grad_accum": 8,
+      "max_seq": 4096,
+      "styles": "labeled,unlabeled",
+      "save_steps": 30,
+      "packing": false
+    },
+    "n_train": 2741,
+    "optimizer_steps": 686,
+    "benchmark": {
+      "mean_similarity_to_gold": 0.7407,
+      "pronoun_checked": 676,
+      "pronoun_violations": 44,
+      "pronoun_net": 36,
+      "pronoun_role_suspicions": 3,
+      "val_seconds": 2873.1,
+      "new_chapters_seconds": 2262.7
+    }
+  },
+  "comparison": {
+    "manifest_sha256": "720738664943befeb9fba48be51e8ecf5afadc3548aa0c71ecc01ad65b0d560c",
+    "val_chapters": "10,32,48,58,85",
+    "val_unlabeled": 76,
+    "new_chapters_sha256": "739b90772f0819eb5c8f48f6726bcd4fae2de40166f6c4ccce2bc9f248fe3c51",
+    "new_chunks": 54,
+    "generation": {
+      "greedy": true,
+      "rep_penalty": 1.05,
+      "batch_size": 4,
+      "batch_sort": "source",
+      "max_seq": 3072
+    }
+  }
+}

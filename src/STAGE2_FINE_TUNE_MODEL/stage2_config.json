@@ -4,6 +4,7 @@
   "require_full_bundle": true,
   "epochs": 1,
   "rank": 8,
+  "batch_size": 4,
   "max_seq": 3072,
   "seed": 13,
   "greedy": true,
